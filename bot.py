@@ -40,7 +40,6 @@ from telegram.ext import (
     MessageHandler, filters, ContextTypes,
 )
 
-# ── STOCKS scraper dependencies (optional – graceful fallback if missing) ──
 try:
     import sys
     import time
@@ -56,7 +55,6 @@ try:
 except ImportError:
     STOCKS_AVAILABLE = False
 
-# ── القوة الرقمية الثلاثية dependencies ──
 try:
     from tvDatafeed import TvDatafeed, Interval as TvInterval
     from PIL import Image as PILImage, ImageDraw as PILDraw
@@ -73,7 +71,290 @@ logger = logging.getLogger(__name__)
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 
 # ─────────────────────────────────────────────────────────────
-# 1. FONT SETUP (Cairo for Wolfe charts, Amiri for PDF reports)
+# ANALYZER ACCESS CONTROL
+# Set env var ANALYZER_ID_LIST as comma-separated Telegram user IDs
+# e.g.  ANALYZER_ID_LIST=123456789,987654321
+# ─────────────────────────────────────────────────────────────
+def _load_analyzer_ids() -> set[int]:
+    raw = os.environ.get("ANALYZER_ID_LIST", "")
+    ids: set[int] = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if part.isdigit():
+            ids.add(int(part))
+    return ids
+
+ANALYZER_ALLOWED_IDS: set[int] = _load_analyzer_ids()
+
+# ─────────────────────────────────────────────────────────────
+# LANGUAGE SYSTEM
+# ─────────────────────────────────────────────────────────────
+
+# In-memory user language store: {user_id: 'ar' | 'en'}
+USER_LANGUAGES: dict[int, str] = {}
+
+def get_lang(context: ContextTypes.DEFAULT_TYPE) -> str:
+    """Get user language from context user_data, default Arabic."""
+    return context.user_data.get('lang', 'ar')
+
+def set_lang(context: ContextTypes.DEFAULT_TYPE, lang: str):
+    """Persist language choice in user_data."""
+    context.user_data['lang'] = lang
+
+# ── Translation dictionary ──────────────────────────────────
+TRANSLATIONS = {
+    # ── Main Menu ──
+    'main_menu_msg': {
+        'ar': (
+            "🤖 *مرحباً بك في البوت المتكامل*\n\n"
+            "اختر الخدمة التي تريدها:\n\n"
+            "📈 * موجات الولفي* — فحص السوق السعودي\n"
+            "📊 * المحلل الرقمي* — تقرير PDF شامل للسهم\n"
+            "🔢 * القوة الرقمية الثلاثية* — تحليل الفواصل الشهري/الأسبوعي/اليومي"
+        ),
+        'en': (
+            "🤖 *Welcome to the Integrated Bot*\n\n"
+            "Choose a service:\n\n"
+            "📈 *Wolfe Waves* — Saudi market scanner\n"
+            "📊 *Digital Analyzer* — Full PDF stock report\n"
+            "🔢 *Triple Digital Power* — Monthly/Weekly/Daily analysis"
+        ),
+    },
+    # ── Wolfe ──
+    'wolfe_welcome': {
+        'ar': (
+            "🎯 *فاحص موجات الولفي ويف — السوق السعودي*\n\n"
+            "اختر الفاصل الزمني للفحص:\n\n"
+            "⚠️ تنبيه: هذا بحث عن موجات الولفي ويف فقط، "
+            "لا يجب الاعتماد عليه وقد يكون خطأ. "
+            "يجب متابعة الحركة السعرية."
+        ),
+        'en': (
+            "🎯 *Wolfe Wave Scanner — Saudi Market*\n\n"
+            "Choose a timeframe to scan:\n\n"
+            "⚠️ Warning: This scans for Wolfe Waves only. "
+            "Results may be inaccurate. Always follow price action."
+        ),
+    },
+    # ── Analyzer ──
+    'analyzer_msg': {
+        'ar': (
+            "📊 *بوت المحلل الرقمي*\n\n"
+            "أرسل *رقم الشركة* وسيتم إنشاء تقرير PDF شامل يشمل:\n"
+            "• المؤشرات الفنية والرسوم البيانية\n"
+            "• الأداء والمخاطر\n"
+            "• الإيشيموكو ونماذج الشموع\n"
+            "• مراجعة فنية شاملة\n\n"
+            "_مثال: أرسل_ `2222` _للحصول على تقرير أرامكو_"
+        ),
+        'en': (
+            "📊 *Digital Analyzer Bot*\n\n"
+            "Send a *stock symbol* to generate a full PDF report including:\n"
+            "• Technical indicators & charts\n"
+            "• Performance & risk metrics\n"
+            "• Ichimoku & candlestick patterns\n"
+            "• Comprehensive technical review\n\n"
+            "_Example: send_ `2222` _for Aramco report_"
+        ),
+    },
+    # ── QR ──
+    'qr_welcome': {
+        'ar': (
+            "🔢 *محلل القوة الرقمية الثلاثية*\n\n"
+            "يحلل السهم على ثلاثة إطارات زمنية:\n"
+            "📅 شهري | 📆 أسبوعي | 🗓 يومي\n\n"
+            "اختر طريقة تحديد الشمعة البيعية:"
+        ),
+        'en': (
+            "🔢 *Triple Digital Power Analyzer*\n\n"
+            "Analyzes the stock on three timeframes:\n"
+            "📅 Monthly | 📆 Weekly | 🗓 Daily\n\n"
+            "Choose the bearish candle detection method:"
+        ),
+    },
+    'qr_ticker_msg': {
+        'ar': (
+            "✅ تم اختيار الطريقة.\n\n"
+            "أرسل الآن *رقم السهم أو اسمه* للتحليل:\n"
+            "_مثال: `2222` أو `أرامكو`_"
+        ),
+        'en': (
+            "✅ Method selected.\n\n"
+            "Now send the *stock symbol or name* to analyze:\n"
+            "_Example: `2222` or `Aramco`_"
+        ),
+    },
+    # ── Buttons ──
+    'btn_wolfe': {'ar': "📈 موجات الولفي", 'en': "📈 Wolfe Waves"},
+    'btn_analyzer': {'ar': "📊 المحلل الرقمي", 'en': "📊 Digital Analyzer"},
+    'btn_qr': {'ar': "🔢 القوة الرقمية الثلاثية", 'en': "🔢 Triple Digital Power"},
+    'btn_back_main': {'ar': "🔙 رجوع للقائمة الرئيسية", 'en': "🔙 Back to Main Menu"},
+    'btn_back': {'ar': "🔙 رجوع", 'en': "🔙 Back"},
+    'btn_new_scan': {'ar': "🔄 فحص جديد", 'en': "🔄 New Scan"},
+    'btn_main_menu': {'ar': "🏠 القائمة الرئيسية", 'en': "🏠 Main Menu"},
+    'btn_analyze_another': {'ar': "📊 تحليل سهم آخر", 'en': "📊 Analyze Another"},
+    'btn_qr_another': {'ar': "🔢 تحليل سهم آخر", 'en': "🔢 Analyze Another"},
+    'btn_method_normal': {'ar': "1️⃣ عادي", 'en': "1️⃣ Normal"},
+    'btn_method_strict': {'ar': "2️⃣ متشدد", 'en': "2️⃣ Strict"},
+    'btn_bullish': {'ar': "📈 صاعد فقط", 'en': "📈 Bullish Only"},
+    'btn_bearish': {'ar': "📉 هابط فقط", 'en': "📉 Bearish Only"},
+    'btn_both': {'ar': "📊 الكل", 'en': "📊 Both"},
+    'btn_lang_ar': {'ar': "🇸🇦 العربية", 'en': "🇸🇦 Arabic"},
+    'btn_lang_en': {'ar': "🇬🇧 English", 'en': "🇬🇧 English"},
+    'btn_language': {'ar': "🌐 اللغة", 'en': "🌐 Language"},
+    # ── TF Labels ──
+    'tf_30m': {'ar': "30 دقيقة", 'en': "30 Min"},
+    'tf_1h':  {'ar': "1 ساعة",   'en': "1 Hour"},
+    'tf_2h':  {'ar': "2 ساعة",   'en': "2 Hours"},
+    'tf_4h':  {'ar': "4 ساعات",  'en': "4 Hours"},
+    'tf_1d':  {'ar': "يومي",     'en': "Daily"},
+    'tf_1w':  {'ar': "أسبوعي",   'en': "Weekly"},
+    # ── Scan messages ──
+    'scanning': {
+        'ar': "⏳ جاري فحص *{count}* سهم...\nالفاصل: *{tf}*\n\nيرجى الانتظار ⏳",
+        'en': "⏳ Scanning *{count}* stocks...\nTimeframe: *{tf}*\n\nPlease wait ⏳",
+    },
+    'scan_complete': {
+        'ar': "✅ *اكتمل الفحص — {tf}*\n\n",
+        'en': "✅ *Scan Complete — {tf}*\n\n",
+    },
+    'bullish_count': {'ar': "📈 ولفي صاعد: *{n}*\n", 'en': "📈 Bullish Wolfe: *{n}*\n"},
+    'bearish_count': {'ar': "📉 ولفي هابط: *{n}*\n", 'en': "📉 Bearish Wolfe: *{n}*\n"},
+    'no_results': {'ar': "\nلا توجد نتائج لهذا الفلتر.", 'en': "\nNo results for this filter."},
+    'bullish_header': {'ar': "📈 *— نتائج الولفي الصاعد —*", 'en': "📈 *— Bullish Wolfe Results —*"},
+    'bearish_header': {'ar': "📉 *— نتائج الولفي الهابط —*", 'en': "📉 *— Bearish Wolfe Results —*"},
+    'scan_done': {'ar': "🔄 *انتهى الفحص*", 'en': "🔄 *Scan Finished*"},
+    # ── Wolfe result card ──
+    'wolfe_card_bullish': {
+        'ar': (
+            "رمز السهم: *{code}*\nالاسم : `{name}`\n"
+            "الفاصل : `{tf}`\nآخر إغلاق : `{close}`\n"
+            "قاع (5) : `{entry}`\nخط (1←4) : `{target}`\n"
+            "النسبة : `{pct:+.1f}%`\nتاريخ (5) : `{date}`"
+        ),
+        'en': (
+            "Symbol: *{code}*\nName: `{name}`\n"
+            "Timeframe: `{tf}`\nLast Close: `{close}`\n"
+            "Wave 5 Low: `{entry}`\nLine (1→4): `{target}`\n"
+            "Return: `{pct:+.1f}%`\nWave 5 Date: `{date}`"
+        ),
+    },
+    'wolfe_card_bearish': {
+        'ar': (
+            "رمز السهم: *{code}*\nالاسم : `{name}`\n"
+            "الفاصل : `{tf}`\nآخر إغلاق : `{close}`\n"
+            "قمة (5) : `{entry}`\nخط (1←4) : `{target}`\n"
+            "النسبة : `{pct:+.1f}%`\nتاريخ (5) : `{date}`"
+        ),
+        'en': (
+            "Symbol: *{code}*\nName: `{name}`\n"
+            "Timeframe: `{tf}`\nLast Close: `{close}`\n"
+            "Wave 5 High: `{entry}`\nLine (1→4): `{target}`\n"
+            "Return: `{pct:+.1f}%`\nWave 5 Date: `{date}`"
+        ),
+    },
+    # ── Processing messages ──
+    'processing_qr': {
+        'ar': "⏳ جاري تحليل القوة الرقمية الثلاثية لـ *{ticker}*...\nيرجى الانتظار 🔄",
+        'en': "⏳ Analyzing Triple Digital Power for *{ticker}*...\nPlease wait 🔄",
+    },
+    'processing_pdf': {
+        'ar': (
+            "⏳ جاري تحميل وتحليل بيانات *{ticker}*...\n"
+            "قد يستغرق ذلك حتى دقيقتين، يرجى الانتظار 🔄"
+        ),
+        'en': (
+            "⏳ Loading and analyzing data for *{ticker}*...\n"
+            "This may take up to 2 minutes, please wait 🔄"
+        ),
+    },
+    'analysis_complete': {
+        'ar': "✅ *اكتمل التحليل — {ticker}*",
+        'en': "✅ *Analysis Complete — {ticker}*",
+    },
+    # ── Error / retry messages ──
+    'retry_qr': {
+        'ar': "أعد إدخال رمز السهم أو اضغط رجوع:",
+        'en': "Re-enter the stock symbol or press back:",
+    },
+    'retry_analyzer': {
+        'ar': "أعد إدخال رقم الشركة أو اضغط رجوع:",
+        'en': "Re-enter the stock symbol or press back:",
+    },
+    'retry_again': {
+        'ar': "أعد المحاولة أو اضغط رجوع:",
+        'en': "Try again or press back:",
+    },
+    'error_generic': {
+        'ar': "❌ حدث خطأ:\n`{err}`",
+        'en': "❌ An error occurred:\n`{err}`",
+    },
+    'error_analysis': {
+        'ar': "❌ حدث خطأ أثناء التحليل:\n`{err}`",
+        'en': "❌ An error occurred during analysis:\n`{err}`",
+    },
+    # ── QR follow-up ──
+    'qr_followup': {
+        'ar': "هل تريد تحليل سهم آخر أو العودة للقائمة؟",
+        'en': "Would you like to analyze another stock or return to the menu?",
+    },
+    'pdf_followup': {
+        'ar': "📊 هل تريد تحليل سهم آخر أو العودة للقائمة الرئيسية؟",
+        'en': "📊 Would you like to analyze another stock or return to the main menu?",
+    },
+    # ── Language ──
+    'lang_changed_ar': {
+        'ar': "✅ تم تغيير اللغة إلى العربية.",
+        'en': "✅ Language changed to Arabic.",
+    },
+    'lang_changed_en': {
+        'ar': "✅ Language changed to English.",
+        'en': "✅ Language changed to English.",
+    },
+    'lang_menu': {
+        'ar': "🌐 *اختر اللغة / Choose Language*",
+        'en': "🌐 *Choose Language / اختر اللغة*",
+    },
+    # ── Access control ──
+    'analyzer_not_allowed': {
+        'ar': (
+            "⛔ *عذراً، هذه الخدمة للمشتركين المعتمدين فقط.*\n"
+            "للاشتراك يرجى التواصل مع مشرف البوت."
+        ),
+        'en': (
+            "⛔ *Sorry, this service is for authorized subscribers only.*\n"
+            "Please contact the bot admin to get access."
+        ),
+    },
+    # ── Unknown timeframe ──
+    'unknown_tf': {
+        'ar': "فاصل زمني غير معروف.",
+        'en': "Unknown timeframe.",
+    },
+    'invalid_data': {
+        'ar': "بيانات غير صالحة.",
+        'en': "Invalid data.",
+    },
+}
+
+
+def t(key: str, lang: str, **kwargs) -> str:
+    """
+    Translate a key to the given language.
+    Falls back to Arabic if key/lang not found.
+    Supports .format() kwargs.
+    """
+    entry = TRANSLATIONS.get(key, {})
+    text = entry.get(lang) or entry.get('ar') or key
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError):
+            pass
+    return text
+
+# ─────────────────────────────────────────────────────────────
+# 1. FONT SETUP
 # ─────────────────────────────────────────────────────────────
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -137,7 +418,7 @@ def _init_fonts():
 
 ARABIC_FONT = _init_fonts()
 logger.info(f'Fonts initialised. Arabic chart font: {ARABIC_FONT}')
-
+#######################################################################
 # ─────────────────────────────────────────────────────────────
 # 2. ARABIC TEXT HELPERS
 # ─────────────────────────────────────────────────────────────
@@ -3184,11 +3465,11 @@ class Report:
 _executor = ThreadPoolExecutor(max_workers=4)
 
 
-def _build_report_sync(ticker_input: str):
+def _build_report_sync(ticker_input: str, lang: str = 'ar'):
     """Run in thread pool. Returns (pdf_bytes, summary_text) or raises."""
     ti = ticker_input.strip()
     if not ti:
-        raise ValueError('رمز فارغ')
+        raise ValueError('رمز فارغ' if lang == 'ar' else 'Empty symbol')
     if ti.replace('.', '').isdigit() and '.' not in ti:
         ticker = ti + '.SR'; display_ticker = ti
     else:
@@ -3196,9 +3477,14 @@ def _build_report_sync(ticker_input: str):
 
     df, df2, info = fetch_data(ticker)
     if df is None or len(df) < 30:
-        raise ValueError(
-            f'❌ البيانات غير كافية للرمز: {display_ticker}\n'
-            'تأكد من صحة رقم الشركة.')
+        if lang == 'en':
+            raise ValueError(
+                f'❌ Insufficient data for symbol: {display_ticker}\n'
+                'Please verify the stock number.')
+        else:
+            raise ValueError(
+                f'❌ البيانات غير كافية للرمز: {display_ticker}\n'
+                'تأكد من صحة رقم الشركة.')
 
     d = compute_indicators(df)
     pers, risk, dd = compute_performance(df, df2)
@@ -3246,14 +3532,24 @@ def _build_report_sync(ticker_input: str):
     rpt.save()
     pdf_buf.seek(0)
 
-    summary = (
-        f"📊 *{display_ticker}*\n"
-        f"السعر الحالي   : `{price:.2f}`\n"
-        f"التغير اليومي  : `{chg:+.2f}%`\n"
-        f"النتيجة        : `{score}/20`\n"
-        f"التحليل        : `{rec_txt}`\n"
-        f"الصفحات        : `{rpt.pn}`"
-    )
+    if lang == 'en':
+        summary = (
+            f"📊 *{display_ticker}*\n"
+            f"Current Price  : `{price:.2f}`\n"
+            f"Daily Change   : `{chg:+.2f}%`\n"
+            f"Score          : `{score}/20`\n"
+            f"Analysis       : `{rec_txt}`\n"
+            f"Pages          : `{rpt.pn}`"
+        )
+    else:
+        summary = (
+            f"📊 *{display_ticker}*\n"
+            f"السعر الحالي   : `{price:.2f}`\n"
+            f"التغير اليومي  : `{chg:+.2f}%`\n"
+            f"النتيجة        : `{score}/20`\n"
+            f"التحليل        : `{rec_txt}`\n"
+            f"الصفحات        : `{rpt.pn}`"
+        )
     return pdf_buf, summary, display_ticker
 
 # ─────────────────────────────────────────────────────────────
@@ -3928,12 +4224,20 @@ def _qr_build_combined_image(chart_bufs, results, sym, stock_name, tf_dataframes
     out.seek(0)
     return out
 
-def _qr_analyze_sync(symbol_raw, method=1):
+def _qr_analyze_sync(symbol_raw, method=1, lang='ar'):
     if not QR_AVAILABLE:
-        raise ValueError("❌ مكتبات tvDatafeed أو Pillow غير مثبتة على الخادم.")
+        raise ValueError(
+            "❌ tvDatafeed/Pillow libraries not installed on server."
+            if lang == 'en' else
+            "❌ مكتبات tvDatafeed أو Pillow غير مثبتة على الخادم."
+        )
     ticker = find_ticker(symbol_raw)
     if ticker is None:
-        raise ValueError(f"❌ لم يتم التعرف على الرمز: {symbol_raw}")
+        raise ValueError(
+            f"❌ Symbol not recognised: {symbol_raw}"
+            if lang == 'en' else
+            f"❌ لم يتم التعرف على الرمز: {symbol_raw}"
+        )
     tv_sym     = ticker.replace('.SR', '').lstrip('^')
     stock_name = get_name(ticker)
     exchange   = _QR_EXCHANGE_DEFAULT
@@ -3957,18 +4261,29 @@ def _qr_analyze_sync(symbol_raw, method=1):
         chart_bufs.append(_qr_build_chart_buf(tv_sym, cfg['label'], df, candle, fibs, method, abd))
 
     if not results:
-        raise ValueError(f"❌ لم يُعثر على شمعة بيعية لـ {stock_name} في أي إطار زمني.")
+        raise ValueError(
+            f"❌ No bearish candle found for {stock_name} in any timeframe."
+            if lang == 'en' else
+            f"❌ لم يُعثر على شمعة بيعية لـ {stock_name} في أي إطار زمني."
+        )
 
     combined_buf = _qr_build_combined_image(
         chart_bufs, results, tv_sym, stock_name, tf_dataframes
     )
     if combined_buf is None:
-        raise ValueError("❌ فشل إنشاء الصورة المجمّعة.")
+        raise ValueError(
+            "❌ Failed to build combined image."
+            if lang == 'en' else
+            "❌ فشل إنشاء الصورة المجمّعة."
+        )
 
     m = results.get('monthly'); w = results.get('weekly'); d = results.get('daily')
 
     # ── Smart text summary (same logic as the panel) ──
-    lines = [f"📊 *تحليل القوة الرقمية الثلاثية — {stock_name}*\n"]
+    if lang == 'en':
+        lines = [f"📊 *Triple Digital Power Analysis — {stock_name}*\n"]
+    else:
+        lines = [f"📊 *تحليل القوة الرقمية الثلاثية — {stock_name}*\n"]
 
     tf_states = {}
     for tf_key, candle in [('monthly', m), ('weekly', w), ('daily', d)]:
@@ -3980,297 +4295,458 @@ def _qr_analyze_sync(symbol_raw, method=1):
     # Monthly text summary
     if m:
         ms = tf_states.get('monthly', 'below')
-        if ms == 'above':
-            lines.append(f"📅 الفاصل الشهري: إيجابي فوق *{m['high']}*")
-        elif ms == 'broke_back':
-            lines.append(f"📅 الفاصل الشهري: اخترق *{m['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+        if lang == 'en':
+            if ms == 'above':
+                lines.append(f"📅 Monthly: Positive — above *{m['high']}*")
+            elif ms == 'broke_back':
+                lines.append(f"📅 Monthly: Broke *{m['high']}* but pulled back — needs close above")
+            else:
+                lines.append(f"📅 Monthly: Close above *{m['high']}*")
         else:
-            lines.append(f"📅 الفاصل الشهري: الإغلاق فوق *{m['high']}*")
+            if ms == 'above':
+                lines.append(f"📅 الفاصل الشهري: إيجابي فوق *{m['high']}*")
+            elif ms == 'broke_back':
+                lines.append(f"📅 الفاصل الشهري: اخترق *{m['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+            else:
+                lines.append(f"📅 الفاصل الشهري: الإغلاق فوق *{m['high']}*")
 
     # Weekly text summary
     if w:
         ws = tf_states.get('weekly', 'below')
-        if ws == 'above':
-            lines.append(f"📆 الفاصل الأسبوعي: إيجابي فوق *{w['high']}*")
-        elif ws == 'broke_back':
-            lines.append(f"📆 الفاصل الأسبوعي: اخترق *{w['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+        if lang == 'en':
+            if ws == 'above':
+                lines.append(f"📆 Weekly: Positive — above *{w['high']}*")
+            elif ws == 'broke_back':
+                lines.append(f"📆 Weekly: Broke *{w['high']}* but pulled back — needs close above")
+            else:
+                lines.append(f"📆 Weekly: Close above *{w['high']}*")
         else:
-            lines.append(f"📆 الفاصل الأسبوعي: الإغلاق فوق *{w['high']}*")
+            if ws == 'above':
+                lines.append(f"📆 الفاصل الأسبوعي: إيجابي فوق *{w['high']}*")
+            elif ws == 'broke_back':
+                lines.append(f"📆 الفاصل الأسبوعي: اخترق *{w['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+            else:
+                lines.append(f"📆 الفاصل الأسبوعي: الإغلاق فوق *{w['high']}*")
 
     # Daily text summary
     if d:
         ds = tf_states.get('daily', 'below')
-        if ds == 'above':
-            lines.append(f"🗓 الفاصل اليومي: إيجابي فوق *{d['high']}*")
-        elif ds == 'broke_back':
-            lines.append(f"🗓 الفاصل اليومي: اخترق *{d['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+        if lang == 'en':
+            if ds == 'above':
+                lines.append(f"🗓 Daily: Positive — above *{d['high']}*")
+            elif ds == 'broke_back':
+                lines.append(f"🗓 Daily: Broke *{d['high']}* but pulled back — needs close above")
+            else:
+                lines.append(f"🗓 Daily: Close above *{d['high']}*")
         else:
-            lines.append(f"🗓 الفاصل اليومي: الإغلاق فوق *{d['high']}*")
+            if ds == 'above':
+                lines.append(f"🗓 الفاصل اليومي: إيجابي فوق *{d['high']}*")
+            elif ds == 'broke_back':
+                lines.append(f"🗓 الفاصل اليومي: اخترق *{d['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+            else:
+                lines.append(f"🗓 الفاصل اليومي: الإغلاق فوق *{d['high']}*")
 
-    lines.append("\n_هذه القراءة على مدرسة القوة الرقمية الثلاثية — ليست دعوة للبيع ولا الشراء_")
+    if lang == 'en':
+        lines.append("\n_This reading is based on Triple Digital Power — not a buy/sell recommendation_")
+    else:
+        lines.append("\n_هذه القراءة على مدرسة القوة الرقمية الثلاثية — ليست دعوة للبيع ولا الشراء_")
     summary = "\n".join(lines)
     return combined_buf, summary, tv_sym
 
-        
+##########################################################################
 # ─────────────────────────────────────────────────────────────
-# 12. KEYBOARD BUILDERS
+# TF_MAP — now stores both AR and EN labels
 # ─────────────────────────────────────────────────────────────
-def build_main_keyboard():
+TF_MAP = {
+    '30m': {'ar': '30 دقيقة', 'en': '30 Min',   'interval': '30m',  'period': '60d', 'resample': None},
+    '1h':  {'ar': '1 ساعة',   'en': '1 Hour',   'interval': '60m',  'period': '60d', 'resample': None},
+    '2h':  {'ar': '2 ساعة',   'en': '2 Hours',  'interval': '60m',  'period': '60d', 'resample': '2h'},
+    '4h':  {'ar': '4 ساعات',  'en': '4 Hours',  'interval': '60m',  'period': '60d', 'resample': '4h'},
+    '1d':  {'ar': 'يومي',     'en': 'Daily',    'interval': '1d',   'period': '1y',  'resample': None},
+    '1w':  {'ar': 'أسبوعي',   'en': 'Weekly',   'interval': '1wk',  'period': '5y',  'resample': None},
+}
+
+def tf_label(tf_key: str, lang: str) -> str:
+    """Get the timeframe label in the correct language."""
+    return TF_MAP.get(tf_key, {}).get(lang, tf_key)
+
+# ─────────────────────────────────────────────────────────────
+# 12. KEYBOARD BUILDERS (language-aware)
+# ─────────────────────────────────────────────────────────────
+
+def build_main_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📈 موجات الولفي",               callback_data="bot_wolfe")],
-        [InlineKeyboardButton("📊 المحلل الرقمي",              callback_data="bot_analyzer")],
-        [InlineKeyboardButton("🔢 القوة الرقمية الثلاثية",    callback_data="bot_qr")],
+        [InlineKeyboardButton(t('btn_wolfe',    lang), callback_data="bot_wolfe")],
+        [InlineKeyboardButton(t('btn_analyzer', lang), callback_data="bot_analyzer")],
+        [InlineKeyboardButton(t('btn_qr',       lang), callback_data="bot_qr")],
+        [InlineKeyboardButton(t('btn_language', lang), callback_data="bot_language")],
     ])
 
-def build_tf_keyboard():
+def build_tf_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("30 دقيقة", callback_data="scan_30m"), InlineKeyboardButton("1 ساعة",  callback_data="scan_1h")],
-        [InlineKeyboardButton("2 ساعة",   callback_data="scan_2h"),  InlineKeyboardButton("4 ساعات", callback_data="scan_4h")],
-        [InlineKeyboardButton("يومي",      callback_data="scan_1d"),  InlineKeyboardButton("أسبوعي",  callback_data="scan_1w")],
-        [InlineKeyboardButton("🔙 رجوع للقائمة الرئيسية", callback_data="back_to_main")],
+        [
+            InlineKeyboardButton(TF_MAP['30m'][lang], callback_data="scan_30m"),
+            InlineKeyboardButton(TF_MAP['1h'][lang],  callback_data="scan_1h"),
+        ],
+        [
+            InlineKeyboardButton(TF_MAP['2h'][lang],  callback_data="scan_2h"),
+            InlineKeyboardButton(TF_MAP['4h'][lang],  callback_data="scan_4h"),
+        ],
+        [
+            InlineKeyboardButton(TF_MAP['1d'][lang],  callback_data="scan_1d"),
+            InlineKeyboardButton(TF_MAP['1w'][lang],  callback_data="scan_1w"),
+        ],
+        [InlineKeyboardButton(t('btn_back_main', lang), callback_data="back_to_main")],
     ])
 
-def build_filter_keyboard(tf_key):
+def build_filter_keyboard(tf_key: str, lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📈 صاعد فقط", callback_data=f"filter_{tf_key}_bullish"),
-         InlineKeyboardButton("📉 هابط فقط", callback_data=f"filter_{tf_key}_bearish")],
-        [InlineKeyboardButton("📊 الكل",     callback_data=f"filter_{tf_key}_both")],
-        [InlineKeyboardButton("🔙 رجوع",     callback_data="back_to_wolfe")],
+        [
+            InlineKeyboardButton(t('btn_bullish', lang), callback_data=f"filter_{tf_key}_bullish"),
+            InlineKeyboardButton(t('btn_bearish', lang), callback_data=f"filter_{tf_key}_bearish"),
+        ],
+        [InlineKeyboardButton(t('btn_both', lang), callback_data=f"filter_{tf_key}_both")],
+        [InlineKeyboardButton(t('btn_back', lang), callback_data="back_to_wolfe")],
     ])
 
-def build_after_wolfe_keyboard():
+def build_after_wolfe_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔄 فحص جديد",       callback_data="bot_wolfe")],
-        [InlineKeyboardButton("🏠 القائمة الرئيسية", callback_data="back_to_main")],
+        [InlineKeyboardButton(t('btn_new_scan',   lang), callback_data="bot_wolfe")],
+        [InlineKeyboardButton(t('btn_main_menu',  lang), callback_data="back_to_main")],
     ])
 
-def build_back_main_keyboard():
+def build_back_main_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔙 رجوع للقائمة الرئيسية", callback_data="back_to_main")],
+        [InlineKeyboardButton(t('btn_back_main', lang), callback_data="back_to_main")],
     ])
 
-def build_qr_method_keyboard():
+def build_qr_method_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("1️⃣ عادي",       callback_data="qr_method_2")],
-        [InlineKeyboardButton("2️⃣ متشدد",  callback_data="qr_method_1")],
-        [InlineKeyboardButton("🔙 رجوع للقائمة الرئيسية",      callback_data="back_to_main")],
+        [InlineKeyboardButton(t('btn_method_normal', lang), callback_data="qr_method_2")],
+        [InlineKeyboardButton(t('btn_method_strict', lang), callback_data="qr_method_1")],
+        [InlineKeyboardButton(t('btn_back_main',     lang), callback_data="back_to_main")],
+    ])
+
+def build_language_keyboard() -> InlineKeyboardMarkup:
+    """Language selection keyboard — always shows both languages."""
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("🇸🇦 العربية", callback_data="set_lang_ar"),
+            InlineKeyboardButton("🇬🇧 English",  callback_data="set_lang_en"),
+        ],
+        [InlineKeyboardButton("🔙 Back / رجوع", callback_data="back_to_main")],
+    ])
+
+def build_qr_followup_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(t('btn_qr_another', lang), callback_data="bot_qr")],
+        [InlineKeyboardButton(t('btn_main_menu',  lang), callback_data="back_to_main")],
+    ])
+
+def build_analyzer_followup_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(t('btn_analyze_another', lang), callback_data="bot_analyzer")],
+        [InlineKeyboardButton(t('btn_main_menu',       lang), callback_data="back_to_main")],
     ])
 
 # ─────────────────────────────────────────────────────────────
-# 13. MESSAGES
+# 15. HANDLERS (language-aware)
 # ─────────────────────────────────────────────────────────────
-MAIN_MENU_MSG = (
-    "🤖 *مرحباً بك في البوت المتكامل*\n\n"
-    "اختر الخدمة التي تريدها:\n\n"
-    "📈 * موجات الولفي* — فحص السوق السعودي\n"
-    "📊 * المحلل الرقمي* — تقرير PDF شامل للسهم\n"
-    "🔢 * القوة الرقمية الثلاثية* — تحليل الفواصل الشهري/الأسبوعي/اليومي"
-)
 
-WOLFE_WELCOME_MSG = (
-    "🎯 *فاحص موجات الولفي ويف — السوق السعودي*\n\n"
-    "اختر الفاصل الزمني للفحص:\n\n"
-    "⚠️ تنبيه: هذا بحث عن موجات الولفي ويف فقط، "
-    "لا يجب الاعتماد عليه وقد يكون خطأ. "
-    "يجب متابعة الحركة السعرية."
-)
-
-ANALYZER_MSG = (
-    "📊 *بوت المحلل الرقمي*\n\n"
-    "أرسل *رقم الشركة* وسيتم إنشاء تقرير PDF شامل يشمل:\n"
-    "• المؤشرات الفنية والرسوم البيانية\n"
-    "• الأداء والمخاطر\n"
-    "• الإيشيموكو ونماذج الشموع\n"
-    "• مراجعة فنية شاملة\n\n"
-    "_مثال: أرسل_ `2222` _للحصول على تقرير أرامكو_"
-)
-
-QR_WELCOME_MSG = (
-    "🔢 *محلل القوة الرقمية الثلاثية*\n\n"
-    "يحلل السهم على ثلاثة إطارات زمنية:\n"
-    "📅 شهري | 📆 أسبوعي | 🗓 يومي\n\n"
-    "اختر طريقة تحديد الشمعة البيعية:"
-)
-
-QR_TICKER_MSG = (
-    "✅ تم اختيار الطريقة.\n\n"
-    "أرسل الآن *رقم السهم أو اسمه* للتحليل:\n"
-    "_مثال: `2222` أو `أرامكو`_"
-)
-
-# ─────────────────────────────────────────────────────────────
-# 14. LANDING HTML
-# ─────────────────────────────────────────────────────────────
-LANDING_HTML = """<!DOCTYPE html>
-<html dir="rtl" lang="ar">
-<head><meta charset="UTF-8">
-<title>بوت موجات الولفي ويف + المحلل الرقمي + القوة الرقمية الثلاثية</title>
-</head>
-<body style="font-family:Arial;text-align:center;padding:40px;background:#f0f2f5">
-<h2>🤖 البوت المتكامل</h2>
-<p>📈 موجات الولفي | 📊 المحلل الرقمي | 🔢 القوة الرقمية الثلاثية</p>
-<p><a href="https://t.me/YourBDSFFtUsername">ابدأ المحادثة على تيليغرام</a></p>
-</body>
-</html>"""
-
-# ─────────────────────────────────────────────────────────────
-# 15. HANDLERS
-# ─────────────────────────────────────────────────────────────
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Preserve language across /start calls
+    lang = get_lang(context)
+    # Clear everything except language
+    lang_saved = context.user_data.get('lang', 'ar')
     context.user_data.clear()
+    context.user_data['lang'] = lang_saved
+    lang = lang_saved
+
     await update.message.reply_text(
-        MAIN_MENU_MSG, parse_mode="Markdown",
-        reply_markup=build_main_keyboard(),
+        t('main_menu_msg', lang),
+        parse_mode="Markdown",
+        reply_markup=build_main_keyboard(lang),
     )
+
 
 async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     data = query.data
+    lang = get_lang(context)
 
+    # ── Language selection ──
+    if data == "bot_language":
+        await query.edit_message_text(
+            t('lang_menu', lang),
+            parse_mode="Markdown",
+            reply_markup=build_language_keyboard(),
+        )
+        return
+
+    if data == "set_lang_ar":
+        set_lang(context, 'ar')
+        lang = 'ar'
+        # Rebuild main menu in new language
+        await query.edit_message_text(
+            t('lang_changed_ar', lang) + "\n\n" + t('main_menu_msg', lang),
+            parse_mode="Markdown",
+            reply_markup=build_main_keyboard(lang),
+        )
+        return
+
+    if data == "set_lang_en":
+        set_lang(context, 'en')
+        lang = 'en'
+        await query.edit_message_text(
+            t('lang_changed_en', lang) + "\n\n" + t('main_menu_msg', lang),
+            parse_mode="Markdown",
+            reply_markup=build_main_keyboard(lang),
+        )
+        return
+
+    # ── Back to main ──
     if data == "back_to_main":
+        lang_saved = context.user_data.get('lang', 'ar')
         context.user_data.clear()
+        context.user_data['lang'] = lang_saved
+        lang = lang_saved
         await query.edit_message_text(
-            MAIN_MENU_MSG, parse_mode="Markdown",
-            reply_markup=build_main_keyboard(),
+            t('main_menu_msg', lang),
+            parse_mode="Markdown",
+            reply_markup=build_main_keyboard(lang),
         )
         return
 
+    # ── Wolfe ──
     if data == "bot_wolfe":
+        lang_saved = context.user_data.get('lang', 'ar')
         context.user_data.clear()
+        context.user_data['lang'] = lang_saved
+        lang = lang_saved
         await query.edit_message_text(
-            WOLFE_WELCOME_MSG, parse_mode="Markdown",
-            reply_markup=build_tf_keyboard(),
+            t('wolfe_welcome', lang),
+            parse_mode="Markdown",
+            reply_markup=build_tf_keyboard(lang),
         )
         return
 
+    # ── Analyzer ──
     if data == "bot_analyzer":
+        user_id = query.from_user.id
+        if ANALYZER_ALLOWED_IDS and user_id not in ANALYZER_ALLOWED_IDS:
+            await query.answer()
+            await query.edit_message_text(
+                t('analyzer_not_allowed', lang),
+                parse_mode="Markdown",
+                reply_markup=build_main_keyboard(lang),
+            )
+            return
+        lang_saved = context.user_data.get('lang', 'ar')
         context.user_data.clear()
+        context.user_data['lang'] = lang_saved
+        lang = lang_saved
         context.user_data['waiting_ticker'] = 'analyzer'
         await query.edit_message_text(
-            ANALYZER_MSG, parse_mode="Markdown",
-            reply_markup=build_back_main_keyboard(),
+            t('analyzer_msg', lang),
+            parse_mode="Markdown",
+            reply_markup=build_back_main_keyboard(lang),
         )
         return
 
+    # ── QR ──
     if data == "bot_qr":
+        lang_saved = context.user_data.get('lang', 'ar')
         context.user_data.clear()
+        context.user_data['lang'] = lang_saved
+        lang = lang_saved
         await query.edit_message_text(
-            QR_WELCOME_MSG, parse_mode="Markdown",
-            reply_markup=build_qr_method_keyboard(),
+            t('qr_welcome', lang),
+            parse_mode="Markdown",
+            reply_markup=build_qr_method_keyboard(lang),
         )
         return
 
     if data in ("qr_method_1", "qr_method_2"):
         method = 1 if data == "qr_method_1" else 2
         context.user_data['waiting_ticker'] = 'qr'
-        context.user_data['qr_method']      = method
+        context.user_data['qr_method'] = method
         await query.edit_message_text(
-            QR_TICKER_MSG, parse_mode="Markdown",
-            reply_markup=build_back_main_keyboard(),
+            t('qr_ticker_msg', lang),
+            parse_mode="Markdown",
+            reply_markup=build_back_main_keyboard(lang),
         )
         return
 
     if data == "back_to_wolfe":
         await query.edit_message_text(
-            WOLFE_WELCOME_MSG, parse_mode="Markdown",
-            reply_markup=build_tf_keyboard(),
+            t('wolfe_welcome', lang),
+            parse_mode="Markdown",
+            reply_markup=build_tf_keyboard(lang),
         )
         return
 
+    # ── Timeframe selection ──
     if data.startswith("scan_"):
         tf_key = data[5:]
         if tf_key not in TF_MAP:
-            await query.edit_message_text("فاصل زمني غير معروف.", reply_markup=build_back_main_keyboard())
+            await query.edit_message_text(
+                t('unknown_tf', lang),
+                reply_markup=build_back_main_keyboard(lang),
+            )
             return
+        lbl = tf_label(tf_key, lang)
         await query.edit_message_text(
-            f"⏱ الفاصل: *{TF_MAP[tf_key][0]}*\n\nاختر الفلتر:",
+            f"⏱ {'الفاصل' if lang == 'ar' else 'Timeframe'}: *{lbl}*\n\n"
+            f"{'اختر الفلتر' if lang == 'ar' else 'Choose filter'}:",
             parse_mode="Markdown",
-            reply_markup=build_filter_keyboard(tf_key),
+            reply_markup=build_filter_keyboard(tf_key, lang),
         )
         return
 
+    # ── Filter selection → scan ──
     if data.startswith("filter_"):
         parts = data.split("_", 2)
         if len(parts) != 3:
-            await query.edit_message_text("بيانات غير صالحة.", reply_markup=build_back_main_keyboard())
+            await query.edit_message_text(
+                t('invalid_data', lang),
+                reply_markup=build_back_main_keyboard(lang),
+            )
             return
         _, tf_key, direction = parts
         if tf_key not in TF_MAP:
-            await query.edit_message_text("فاصل زمني غير معروف.", reply_markup=build_back_main_keyboard())
+            await query.edit_message_text(
+                t('unknown_tf', lang),
+                reply_markup=build_back_main_keyboard(lang),
+            )
             return
-        tf_label, interval, period, resample_rule = TF_MAP[tf_key]
-        chat_id = query.message.chat_id
+
+        tf_cfg      = TF_MAP[tf_key]
+        lbl         = tf_label(tf_key, lang)
+        interval    = tf_cfg['interval']
+        period      = tf_cfg['period']
+        resample_rule = tf_cfg['resample']
+        chat_id     = query.message.chat_id
+
         await query.edit_message_text(
-            f"⏳ جاري فحص *{len(TADAWUL_TICKERS)}* سهم...\n"
-            f"الفاصل: *{tf_label}*\n\nيرجى الانتظار ⏳",
+            t('scanning', lang, count=len(TADAWUL_TICKERS), tf=lbl),
             parse_mode="Markdown",
         )
+
         loop = asyncio.get_event_loop()
         results, ohlc_data = await loop.run_in_executor(
-            _executor, scan_tickers, TADAWUL_TICKERS, period, interval, resample_rule
+            _executor, scan_tickers,
+            TADAWUL_TICKERS, period, interval, resample_rule,
         )
-        bullish_list = []; bearish_list = []
-        is_intraday = interval not in ('1d', '1wk')
+
+        bullish_list = []
+        bearish_list = []
+        is_intraday  = interval not in ('1d', '1wk')
+
         for tk, patterns in results.items():
             for r in patterns:
                 pct  = ((r['target_price'] - r['entry_price']) / r['entry_price']) * 100
                 item = {
-                    'ticker': tk, 'name': get_name(tk),
-                    'last_close': r['last_close'], 'entry': round(r['entry_price'], 2),
-                    'target': r['target_price'], 'pct': round(pct, 1),
-                    'p5_date': (r['points'][5]['date'].strftime('%Y-%m-%d %H:%M') if is_intraday
-                                else r['points'][5]['date'].strftime('%Y-%m-%d')),
-                    '_r': r, '_df': ohlc_data[tk],
+                    'ticker':     tk,
+                    'name':       get_name(tk),
+                    'last_close': r['last_close'],
+                    'entry':      round(r['entry_price'], 2),
+                    'target':     r['target_price'],
+                    'pct':        round(pct, 1),
+                    'p5_date': (
+                        r['points'][5]['date'].strftime('%Y-%m-%d %H:%M')
+                        if is_intraday
+                        else r['points'][5]['date'].strftime('%Y-%m-%d')
+                    ),
+                    '_r':  r,
+                    '_df': ohlc_data[tk],
                 }
-                if r['direction'] == 'Bullish': bullish_list.append(item)
-                else:                           bearish_list.append(item)
+                if r['direction'] == 'Bullish':
+                    bullish_list.append(item)
+                else:
+                    bearish_list.append(item)
+
         bullish_list.sort(key=lambda x: x['pct'], reverse=True)
         bearish_list.sort(key=lambda x: x['pct'])
+
         show_bull = direction in ('bullish', 'both')
         show_bear = direction in ('bearish', 'both')
-        summary  = f"✅ *اكتمل الفحص — {tf_label}*\n\n"
-        if show_bull: summary += f"📈 ولفي صاعد: *{len(bullish_list)}*\n"
-        if show_bear: summary += f"📉 ولفي هابط: *{len(bearish_list)}*\n"
-        if not bullish_list and not bearish_list: summary += "\nلا توجد نتائج لهذا الفلتر."
-        await context.bot.send_message(chat_id=chat_id, text=summary, parse_mode="Markdown")
+
+        summary = t('scan_complete', lang, tf=lbl)
+        if show_bull:
+            summary += t('bullish_count', lang, n=len(bullish_list))
+        if show_bear:
+            summary += t('bearish_count', lang, n=len(bearish_list))
+        if not bullish_list and not bearish_list:
+            summary += t('no_results', lang)
+
+        await context.bot.send_message(
+            chat_id=chat_id, text=summary, parse_mode="Markdown"
+        )
+
         if show_bull and bullish_list:
-            await context.bot.send_message(chat_id=chat_id, text="📈 *— نتائج الولفي الصاعد —*", parse_mode="Markdown")
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=t('bullish_header', lang),
+                parse_mode="Markdown",
+            )
             for item in bullish_list:
                 try:
-                    buf = plot_wolfe_chart(item['ticker'], item['_df'], item['_r'], tf_label)
+                    buf = plot_wolfe_chart(
+                        item['ticker'], item['_df'], item['_r'], lbl
+                    )
                     await context.bot.send_photo(chat_id=chat_id, photo=buf)
                 except Exception as e:
                     logger.error(f"Chart error {item['ticker']}: {e}")
-                msg = (f"رمز السهم: *{item['ticker'].split('.')[0]}*\nالاسم : `{item['name']}`\n"
-                       f"الفاصل : `{tf_label}`\nآخر إغلاق : `{item['last_close']}`\n"
-                       f"قاع (5) : `{item['entry']}`\nخط (1←4) : `{item['target']}`\n"
-                       f"النسبة : `{item['pct']:+.1f}%`\nتاريخ (5) : `{item['p5_date']}`")
-                await context.bot.send_message(chat_id=chat_id, text=msg, parse_mode="Markdown")
+                msg = t('wolfe_card_bullish', lang,
+                        code=item['ticker'].split('.')[0],
+                        name=item['name'], tf=lbl,
+                        close=item['last_close'], entry=item['entry'],
+                        target=item['target'], pct=item['pct'],
+                        date=item['p5_date'])
+                await context.bot.send_message(
+                    chat_id=chat_id, text=msg, parse_mode="Markdown"
+                )
+
         if show_bear and bearish_list:
-            await context.bot.send_message(chat_id=chat_id, text="📉 *— نتائج الولفي الهابط —*", parse_mode="Markdown")
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=t('bearish_header', lang),
+                parse_mode="Markdown",
+            )
             for item in bearish_list:
                 try:
-                    buf = plot_wolfe_chart(item['ticker'], item['_df'], item['_r'], tf_label)
+                    buf = plot_wolfe_chart(
+                        item['ticker'], item['_df'], item['_r'], lbl
+                    )
                     await context.bot.send_photo(chat_id=chat_id, photo=buf)
                 except Exception as e:
                     logger.error(f"Chart error {item['ticker']}: {e}")
-                msg = (f"رمز السهم: *{item['ticker'].split('.')[0]}*\nالاسم : `{item['name']}`\n"
-                       f"الفاصل : `{tf_label}`\nآخر إغلاق : `{item['last_close']}`\n"
-                       f"قمة (5) : `{item['entry']}`\nخط (1←4) : `{item['target']}`\n"
-                       f"النسبة : `{item['pct']:+.1f}%`\nتاريخ (5) : `{item['p5_date']}`")
-                await context.bot.send_message(chat_id=chat_id, text=msg, parse_mode="Markdown")
+                msg = t('wolfe_card_bearish', lang,
+                        code=item['ticker'].split('.')[0],
+                        name=item['name'], tf=lbl,
+                        close=item['last_close'], entry=item['entry'],
+                        target=item['target'], pct=item['pct'],
+                        date=item['p5_date'])
+                await context.bot.send_message(
+                    chat_id=chat_id, text=msg, parse_mode="Markdown"
+                )
+
         await context.bot.send_message(
-            chat_id=chat_id, text="🔄 *انتهى الفحص*", parse_mode="Markdown",
-            reply_markup=build_after_wolfe_keyboard(),
+            chat_id=chat_id,
+            text=t('scan_done', lang),
+            parse_mode="Markdown",
+            reply_markup=build_after_wolfe_keyboard(lang),
         )
         return
+
 
 async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mode = context.user_data.get('waiting_ticker')
     if not mode:
         return
 
+    lang         = get_lang(context)
     ticker_input = update.message.text.strip()
     chat_id      = update.effective_chat.id
 
@@ -4278,109 +4754,141 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if mode == 'qr':
         method   = context.user_data.get('qr_method', 1)
         proc_msg = await update.message.reply_text(
-            f"⏳ جاري تحليل القوة الرقمية الثلاثية لـ *{ticker_input}*...\n"
-            "يرجى الانتظار 🔄",
+            t('processing_qr', lang, ticker=ticker_input),
             parse_mode="Markdown",
         )
         try:
             loop = asyncio.get_event_loop()
+            from functools import partial
             combined_buf, summary, display_sym = await loop.run_in_executor(
-                _executor, _qr_analyze_sync, ticker_input, method
+                _executor, partial(_qr_analyze_sync, ticker_input, method, lang)
             )
+            # Preserve lang after clear
+            lang_saved = context.user_data.get('lang', 'ar')
             context.user_data.clear()
+            context.user_data['lang'] = lang_saved
+
             await context.bot.edit_message_text(
-                chat_id=chat_id, message_id=proc_msg.message_id,
-                text=f"✅ *اكتمل التحليل — {display_sym}*", parse_mode="Markdown",
+                chat_id=chat_id,
+                message_id=proc_msg.message_id,
+                text=t('analysis_complete', lang, ticker=display_sym),
+                parse_mode="Markdown",
             )
             await context.bot.send_photo(
-                chat_id=chat_id, photo=combined_buf, caption=summary, parse_mode="Markdown",
-            )
-            await context.bot.send_message(
                 chat_id=chat_id,
-                text="هل تريد تحليل سهم آخر أو العودة للقائمة؟",
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🔢 تحليل سهم آخر", callback_data="bot_qr")],
-                    [InlineKeyboardButton("🏠 القائمة الرئيسية", callback_data="back_to_main")],
-                ]),
-            )
-        except ValueError as e:
-            await context.bot.edit_message_text(
-                chat_id=chat_id, message_id=proc_msg.message_id, text=str(e)
-            )
-            context.user_data['waiting_ticker'] = 'qr'
-            await context.bot.send_message(
-                chat_id=chat_id, text="أعد إدخال رمز السهم أو اضغط رجوع:",
-                reply_markup=build_back_main_keyboard(),
-            )
-        except Exception as e:
-            logger.error(f"QR error: {e}", exc_info=True)
-            await context.bot.edit_message_text(
-                chat_id=chat_id, message_id=proc_msg.message_id,
-                text=f"❌ حدث خطأ:\n`{str(e)[:200]}`", parse_mode="Markdown",
-            )
-            context.user_data['waiting_ticker'] = 'qr'
-            await context.bot.send_message(
-                chat_id=chat_id, text="أعد المحاولة أو اضغط رجوع:",
-                reply_markup=build_back_main_keyboard(),
-            )
-        return
-
-    # ── PDF Analyzer ──
-    if mode == 'analyzer':
-        proc_msg = await update.message.reply_text(
-            f"⏳ جاري تحميل وتحليل بيانات *{ticker_input}*...\n"
-            "قد يستغرق ذلك حتى دقيقتين، يرجى الانتظار 🔄",
-            parse_mode="Markdown",
-        )
-        try:
-            loop = asyncio.get_event_loop()
-            pdf_buf, summary, display_ticker = await loop.run_in_executor(
-                _executor, _build_report_sync, ticker_input
-            )
-            context.user_data.clear()
-            await context.bot.edit_message_text(
-                chat_id=chat_id, message_id=proc_msg.message_id,
-                text=f"✅ *اكتمل التحليل — {display_ticker}*", parse_mode="Markdown",
-            )
-            await context.bot.send_document(
-                chat_id=chat_id,
-                document=pdf_buf,
-                filename=f"{ticker_input.replace('.','_')}_Report.pdf",
+                photo=combined_buf,
                 caption=summary,
                 parse_mode="Markdown",
             )
             await context.bot.send_message(
                 chat_id=chat_id,
-                text="📊 هل تريد تحليل سهم آخر أو العودة للقائمة الرئيسية؟",
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("📊 تحليل سهم آخر",     callback_data="bot_analyzer")],
-                    [InlineKeyboardButton("🏠 القائمة الرئيسية",  callback_data="back_to_main")],
-                ]),
+                text=t('qr_followup', lang),
+                reply_markup=build_qr_followup_keyboard(lang),
             )
         except ValueError as e:
             await context.bot.edit_message_text(
-                chat_id=chat_id, message_id=proc_msg.message_id, text=str(e)
+                chat_id=chat_id,
+                message_id=proc_msg.message_id,
+                text=str(e),
+            )
+            context.user_data['waiting_ticker'] = 'qr'
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=t('retry_qr', lang),
+                reply_markup=build_back_main_keyboard(lang),
+            )
+        except Exception as e:
+            logger.error(f"QR error: {e}", exc_info=True)
+            await context.bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=proc_msg.message_id,
+                text=t('error_generic', lang, err=str(e)[:200]),
+                parse_mode="Markdown",
+            )
+            context.user_data['waiting_ticker'] = 'qr'
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=t('retry_again', lang),
+                reply_markup=build_back_main_keyboard(lang),
+            )
+        return
+
+    # ── PDF Analyzer ──
+    if mode == 'analyzer':
+        # Double-check access even if user bypasses the button
+        user_id = update.effective_user.id
+        if ANALYZER_ALLOWED_IDS and user_id not in ANALYZER_ALLOWED_IDS:
+            context.user_data.pop('waiting_ticker', None)
+            await update.message.reply_text(
+                t('analyzer_not_allowed', lang),
+                parse_mode="Markdown",
+                reply_markup=build_main_keyboard(lang),
+            )
+            return
+        proc_msg = await update.message.reply_text(
+            t('processing_pdf', lang, ticker=ticker_input),
+            parse_mode="Markdown",
+        )
+        try:
+            loop = asyncio.get_event_loop()
+            from functools import partial
+            pdf_buf, summary, display_ticker = await loop.run_in_executor(
+                _executor, partial(_build_report_sync, ticker_input, lang)
+            )
+            lang_saved = context.user_data.get('lang', 'ar')
+            context.user_data.clear()
+            context.user_data['lang'] = lang_saved
+
+            await context.bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=proc_msg.message_id,
+                text=t('analysis_complete', lang, ticker=display_ticker),
+                parse_mode="Markdown",
+            )
+            await context.bot.send_document(
+                chat_id=chat_id,
+                document=pdf_buf,
+                filename=f"{ticker_input.replace('.', '_')}_Report.pdf",
+                caption=summary,
+                parse_mode="Markdown",
+            )
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=t('pdf_followup', lang),
+                reply_markup=build_analyzer_followup_keyboard(lang),
+            )
+        except ValueError as e:
+            await context.bot.edit_message_text(
+                chat_id=chat_id,
+                message_id=proc_msg.message_id,
+                text=str(e),
             )
             context.user_data['waiting_ticker'] = 'analyzer'
             await context.bot.send_message(
-                chat_id=chat_id, text="أعد إدخال رقم الشركة أو اضغط رجوع:",
-                reply_markup=build_back_main_keyboard(),
+                chat_id=chat_id,
+                text=t('retry_analyzer', lang),
+                reply_markup=build_back_main_keyboard(lang),
             )
         except Exception as e:
             logger.error(f"Report error: {e}", exc_info=True)
             await context.bot.edit_message_text(
-                chat_id=chat_id, message_id=proc_msg.message_id,
-                text=f"❌ حدث خطأ أثناء التحليل:\n`{str(e)[:200]}`", parse_mode="Markdown",
+                chat_id=chat_id,
+                message_id=proc_msg.message_id,
+                text=t('error_analysis', lang, err=str(e)[:200]),
+                parse_mode="Markdown",
             )
             context.user_data['waiting_ticker'] = 'analyzer'
             await context.bot.send_message(
-                chat_id=chat_id, text="أعد المحاولة أو اضغط رجوع:",
-                reply_markup=build_back_main_keyboard(),
+                chat_id=chat_id,
+                text=t('retry_again', lang),
+                reply_markup=build_back_main_keyboard(lang),
             )
 
 # ─────────────────────────────────────────────────────────────
-# 16. MAIN
+# 16. THREAD POOL & MAIN
 # ─────────────────────────────────────────────────────────────
+_executor = ThreadPoolExecutor(max_workers=4)
+
 def main():
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
@@ -4422,5 +4930,7 @@ def main():
         logger.info("Starting polling (local dev)")
         app.run_polling(drop_pending_updates=True)
 
+
 if __name__ == "__main__":
     main()
+
