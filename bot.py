@@ -40,6 +40,7 @@ from telegram.ext import (
     MessageHandler, filters, ContextTypes,
 )
 
+# ── STOCKS scraper dependencies (optional – graceful fallback if missing) ──
 try:
     import sys
     import time
@@ -55,6 +56,7 @@ try:
 except ImportError:
     STOCKS_AVAILABLE = False
 
+# ── القوة الرقمية الثلاثية dependencies ──
 try:
     from tvDatafeed import TvDatafeed, Interval as TvInterval
     from PIL import Image as PILImage, ImageDraw as PILDraw
@@ -71,17 +73,22 @@ logger = logging.getLogger(__name__)
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 
 # ─────────────────────────────────────────────────────────────
+# 1. FONT SETUP (Cairo for Wolfe charts, Amiri for PDF reports)
 # LANGUAGE SYSTEM
 # ─────────────────────────────────────────────────────────────
 
+# In-memory user language store: {user_id: 'ar' | 'en'}
 USER_LANGUAGES: dict[int, str] = {}
 
 def get_lang(context: ContextTypes.DEFAULT_TYPE) -> str:
+    """Get user language from context user_data, default Arabic."""
     return context.user_data.get('lang', 'ar')
 
 def set_lang(context: ContextTypes.DEFAULT_TYPE, lang: str):
+    """Persist language choice in user_data."""
     context.user_data['lang'] = lang
 
+# ── Translation dictionary ──────────────────────────────────
 TRANSLATIONS = {
     # ── Main Menu ──
     'main_menu_msg': {
@@ -165,26 +172,30 @@ TRANSLATIONS = {
         ),
     },
     # ── Buttons ──
-    'btn_wolfe':           {'ar': "📈 موجات الولفي",            'en': "📈 Wolfe Waves"},
-    'btn_analyzer':        {'ar': "📊 المحلل الرقمي",           'en': "📊 Digital Analyzer"},
-    'btn_qr':              {'ar': "🔢 القوة الرقمية الثلاثية",  'en': "🔢 Triple Digital Power"},
-    'btn_back_main':       {'ar': "🔙 رجوع للقائمة الرئيسية",  'en': "🔙 Back to Main Menu"},
-    'btn_back':            {'ar': "🔙 رجوع",                    'en': "🔙 Back"},
-    'btn_new_scan':        {'ar': "🔄 فحص جديد",               'en': "🔄 New Scan"},
-    'btn_main_menu':       {'ar': "🏠 القائمة الرئيسية",        'en': "🏠 Main Menu"},
-    'btn_analyze_another': {'ar': "📊 تحليل سهم آخر",           'en': "📊 Analyze Another"},
-    'btn_qr_another':      {'ar': "🔢 تحليل سهم آخر",           'en': "🔢 Analyze Another"},
-    'btn_method_normal':   {'ar': "1️⃣ عادي",                   'en': "1️⃣ Normal"},
-    'btn_method_strict':   {'ar': "2️⃣ متشدد",                  'en': "2️⃣ Strict"},
-    'btn_bullish':         {'ar': "📈 صاعد فقط",               'en': "📈 Bullish Only"},
-    'btn_bearish':         {'ar': "📉 هابط فقط",               'en': "📉 Bearish Only"},
-    'btn_both':            {'ar': "📊 الكل",                   'en': "📊 Both"},
-    'btn_language':        {'ar': "🌐 اللغة",                   'en': "🌐 Language"},
-    # ── TF filter prompt ──
-    'tf_filter_prompt': {
-        'ar': "⏱ الفاصل: *{lbl}*\n\nاختر الفلتر:",
-        'en': "⏱ Timeframe: *{lbl}*\n\nChoose filter:",
-    },
+    'btn_wolfe': {'ar': "📈 موجات الولفي", 'en': "📈 Wolfe Waves"},
+    'btn_analyzer': {'ar': "📊 المحلل الرقمي", 'en': "📊 Digital Analyzer"},
+    'btn_qr': {'ar': "🔢 القوة الرقمية الثلاثية", 'en': "🔢 Triple Digital Power"},
+    'btn_back_main': {'ar': "🔙 رجوع للقائمة الرئيسية", 'en': "🔙 Back to Main Menu"},
+    'btn_back': {'ar': "🔙 رجوع", 'en': "🔙 Back"},
+    'btn_new_scan': {'ar': "🔄 فحص جديد", 'en': "🔄 New Scan"},
+    'btn_main_menu': {'ar': "🏠 القائمة الرئيسية", 'en': "🏠 Main Menu"},
+    'btn_analyze_another': {'ar': "📊 تحليل سهم آخر", 'en': "📊 Analyze Another"},
+    'btn_qr_another': {'ar': "🔢 تحليل سهم آخر", 'en': "🔢 Analyze Another"},
+    'btn_method_normal': {'ar': "1️⃣ عادي", 'en': "1️⃣ Normal"},
+    'btn_method_strict': {'ar': "2️⃣ متشدد", 'en': "2️⃣ Strict"},
+    'btn_bullish': {'ar': "📈 صاعد فقط", 'en': "📈 Bullish Only"},
+    'btn_bearish': {'ar': "📉 هابط فقط", 'en': "📉 Bearish Only"},
+    'btn_both': {'ar': "📊 الكل", 'en': "📊 Both"},
+    'btn_lang_ar': {'ar': "🇸🇦 العربية", 'en': "🇸🇦 Arabic"},
+    'btn_lang_en': {'ar': "🇬🇧 English", 'en': "🇬🇧 English"},
+    'btn_language': {'ar': "🌐 اللغة", 'en': "🌐 Language"},
+    # ── TF Labels ──
+    'tf_30m': {'ar': "30 دقيقة", 'en': "30 Min"},
+    'tf_1h':  {'ar': "1 ساعة",   'en': "1 Hour"},
+    'tf_2h':  {'ar': "2 ساعة",   'en': "2 Hours"},
+    'tf_4h':  {'ar': "4 ساعات",  'en': "4 Hours"},
+    'tf_1d':  {'ar': "يومي",     'en': "Daily"},
+    'tf_1w':  {'ar': "أسبوعي",   'en': "Weekly"},
     # ── Scan messages ──
     'scanning': {
         'ar': "⏳ جاري فحص *{count}* سهم...\nالفاصل: *{tf}*\n\nيرجى الانتظار ⏳",
@@ -194,13 +205,13 @@ TRANSLATIONS = {
         'ar': "✅ *اكتمل الفحص — {tf}*\n\n",
         'en': "✅ *Scan Complete — {tf}*\n\n",
     },
-    'bullish_count':  {'ar': "📈 ولفي صاعد: *{n}*\n",          'en': "📈 Bullish Wolfe: *{n}*\n"},
-    'bearish_count':  {'ar': "📉 ولفي هابط: *{n}*\n",          'en': "📉 Bearish Wolfe: *{n}*\n"},
-    'no_results':     {'ar': "\nلا توجد نتائج لهذا الفلتر.",   'en': "\nNo results for this filter."},
-    'bullish_header': {'ar': "📈 *— نتائج الولفي الصاعد —*",   'en': "📈 *— Bullish Wolfe Results —*"},
-    'bearish_header': {'ar': "📉 *— نتائج الولفي الهابط —*",   'en': "📉 *— Bearish Wolfe Results —*"},
-    'scan_done':      {'ar': "🔄 *انتهى الفحص*",               'en': "🔄 *Scan Finished*"},
-    # ── Wolfe result cards ──
+    'bullish_count': {'ar': "📈 ولفي صاعد: *{n}*\n", 'en': "📈 Bullish Wolfe: *{n}*\n"},
+    'bearish_count': {'ar': "📉 ولفي هابط: *{n}*\n", 'en': "📉 Bearish Wolfe: *{n}*\n"},
+    'no_results': {'ar': "\nلا توجد نتائج لهذا الفلتر.", 'en': "\nNo results for this filter."},
+    'bullish_header': {'ar': "📈 *— نتائج الولفي الصاعد —*", 'en': "📈 *— Bullish Wolfe Results —*"},
+    'bearish_header': {'ar': "📉 *— نتائج الولفي الهابط —*", 'en': "📉 *— Bearish Wolfe Results —*"},
+    'scan_done': {'ar': "🔄 *انتهى الفحص*", 'en': "🔄 *Scan Finished*"},
+    # ── Wolfe result card ──
     'wolfe_card_bullish': {
         'ar': (
             "رمز السهم: *{code}*\nالاسم : `{name}`\n"
@@ -229,7 +240,7 @@ TRANSLATIONS = {
             "Return: `{pct:+.1f}%`\nWave 5 Date: `{date}`"
         ),
     },
-    # ── Processing ──
+    # ── Processing messages ──
     'processing_qr': {
         'ar': "⏳ جاري تحليل القوة الرقمية الثلاثية لـ *{ticker}*...\nيرجى الانتظار 🔄",
         'en': "⏳ Analyzing Triple Digital Power for *{ticker}*...\nPlease wait 🔄",
@@ -248,14 +259,29 @@ TRANSLATIONS = {
         'ar': "✅ *اكتمل التحليل — {ticker}*",
         'en': "✅ *Analysis Complete — {ticker}*",
     },
-    # ── Errors / retry ──
-    'retry_qr':       {'ar': "أعد إدخال رمز السهم أو اضغط رجوع:",    'en': "Re-enter stock symbol or press back:"},
-    'retry_analyzer': {'ar': "أعد إدخال رقم الشركة أو اضغط رجوع:",   'en': "Re-enter stock symbol or press back:"},
-    'retry_again':    {'ar': "أعد المحاولة أو اضغط رجوع:",            'en': "Try again or press back:"},
-    'error_generic':  {'ar': "❌ حدث خطأ:\n`{err}`",                  'en': "❌ An error occurred:\n`{err}`"},
-    'error_analysis': {'ar': "❌ حدث خطأ أثناء التحليل:\n`{err}`",    'en': "❌ An error occurred during analysis:\n`{err}`"},
-    # ── Follow-up ──
-    'qr_followup':  {
+    # ── Error / retry messages ──
+    'retry_qr': {
+        'ar': "أعد إدخال رمز السهم أو اضغط رجوع:",
+        'en': "Re-enter the stock symbol or press back:",
+    },
+    'retry_analyzer': {
+        'ar': "أعد إدخال رقم الشركة أو اضغط رجوع:",
+        'en': "Re-enter the stock symbol or press back:",
+    },
+    'retry_again': {
+        'ar': "أعد المحاولة أو اضغط رجوع:",
+        'en': "Try again or press back:",
+    },
+    'error_generic': {
+        'ar': "❌ حدث خطأ:\n`{err}`",
+        'en': "❌ An error occurred:\n`{err}`",
+    },
+    'error_analysis': {
+        'ar': "❌ حدث خطأ أثناء التحليل:\n`{err}`",
+        'en': "❌ An error occurred during analysis:\n`{err}`",
+    },
+    # ── QR follow-up ──
+    'qr_followup': {
         'ar': "هل تريد تحليل سهم آخر أو العودة للقائمة؟",
         'en': "Would you like to analyze another stock or return to the menu?",
     },
@@ -264,482 +290,38 @@ TRANSLATIONS = {
         'en': "📊 Would you like to analyze another stock or return to the main menu?",
     },
     # ── Language ──
-    'lang_changed_ar': {'ar': "✅ تم تغيير اللغة إلى العربية.", 'en': "✅ Language changed to Arabic."},
-    'lang_changed_en': {'ar': "✅ Language changed to English.", 'en': "✅ Language changed to English."},
+    'lang_changed_ar': {
+        'ar': "✅ تم تغيير اللغة إلى العربية.",
+        'en': "✅ Language changed to Arabic.",
+    },
+    'lang_changed_en': {
+        'ar': "✅ Language changed to English.",
+        'en': "✅ Language changed to English.",
+    },
     'lang_menu': {
         'ar': "🌐 *اختر اللغة / Choose Language*",
         'en': "🌐 *Choose Language / اختر اللغة*",
     },
-    # ── Misc ──
-    'unknown_tf':   {'ar': "فاصل زمني غير معروف.",  'en': "Unknown timeframe."},
-    'invalid_data': {'ar': "بيانات غير صالحة.",      'en': "Invalid data."},
-
-    # ══════════════════════════════════════════════════════
-    # QR ANALYSIS TEXT (returned in _qr_analyze_sync)
-    # ══════════════════════════════════════════════════════
-    'qr_analysis_title': {
-        'ar': "📊 *تحليل القوة الرقمية الثلاثية — {name}*\n",
-        'en': "📊 *Triple Digital Power Analysis — {name}*\n",
+    # ── Unknown timeframe ──
+    'unknown_tf': {
+        'ar': "فاصل زمني غير معروف.",
+        'en': "Unknown timeframe.",
     },
-    'qr_monthly_above':      {'ar': "📅 الفاصل الشهري: إيجابي فوق *{h}*",                                          'en': "📅 Monthly: Positive above *{h}*"},
-    'qr_monthly_broke_back': {'ar': "📅 الفاصل الشهري: اخترق *{h}* لكن تراجع — يجب العودة والإغلاق فوقه",         'en': "📅 Monthly: Broke *{h}* but pulled back — needs close above"},
-    'qr_monthly_below':      {'ar': "📅 الفاصل الشهري: الإغلاق فوق *{h}*",                                         'en': "📅 Monthly: Needs close above *{h}*"},
-    'qr_weekly_above':       {'ar': "📆 الفاصل الأسبوعي: إيجابي فوق *{h}*",                                        'en': "📆 Weekly: Positive above *{h}*"},
-    'qr_weekly_broke_back':  {'ar': "📆 الفاصل الأسبوعي: اخترق *{h}* لكن تراجع — يجب العودة والإغلاق فوقه",       'en': "📆 Weekly: Broke *{h}* but pulled back — needs close above"},
-    'qr_weekly_below':       {'ar': "📆 الفاصل الأسبوعي: الإغلاق فوق *{h}*",                                       'en': "📆 Weekly: Needs close above *{h}*"},
-    'qr_daily_above':        {'ar': "🗓 الفاصل اليومي: إيجابي فوق *{h}*",                                          'en': "🗓 Daily: Positive above *{h}*"},
-    'qr_daily_broke_back':   {'ar': "🗓 الفاصل اليومي: اخترق *{h}* لكن تراجع — يجب العودة والإغلاق فوقه",          'en': "🗓 Daily: Broke *{h}* but pulled back — needs close above"},
-    'qr_daily_below':        {'ar': "🗓 الفاصل اليومي: الإغلاق فوق *{h}*",                                         'en': "🗓 Daily: Needs close above *{h}*"},
-    'qr_disclaimer': {
-        'ar': "\n_هذه القراءة على مدرسة القوة الرقمية الثلاثية — ليست دعوة للبيع ولا الشراء_",
-        'en': "\n_This reading is based on the Triple Digital Power method — not a buy/sell recommendation_",
-    },
-
-    # ══════════════════════════════════════════════════════
-    # QR PANEL (image summary panel strings)
-    # ══════════════════════════════════════════════════════
-    'panel_title': {
-        'ar': "بسم الله — تحليل القوة الرقمية الثلاثية لـ {name} ({sym})",
-        'en': "Triple Digital Power Analysis — {name} ({sym})",
-    },
-    'panel_all_above':     {'ar': "السهم إيجابي — أغلق فوق جميع المستويات",             'en': "Stock is positive — closed above all levels"},
-    'panel_some_above':    {'ar': "السهم يحاول التعافي — إيجابي على بعض الفواصل",        'en': "Stock attempting recovery — positive on some timeframes"},
-    'panel_broke_back':    {'ar': "السهم اخترق بعض المستويات لكنه تراجع — بحاجة لتأكيد",'en': "Stock broke some levels but pulled back — needs confirmation"},
-    'panel_all_below':     {'ar': "السهم في مناطق قيعان لكن للآن لم يفتح الموجة",        'en': "Stock in bottom zones but wave not yet opened"},
-    'panel_monthly_above': {'ar': "الفاصل الشهري إيجابي فوق {h}",                       'en': "Monthly positive above {h}"},
-    'panel_monthly_broke': {'ar': "الفاصل الشهري — اخترق {h} لكن تراجع، يجب العودة والإغلاق فوق {h}", 'en': "Monthly — broke {h} but pulled back, must close above {h}"},
-    'panel_monthly_below': {'ar': "الفاصل الشهري — الإغلاق فوق: {h}",                   'en': "Monthly — needs close above: {h}"},
-    'panel_weekly_above':  {'ar': "الفاصل الأسبوعي إيجابي فوق {h}",                     'en': "Weekly positive above {h}"},
-    'panel_weekly_broke':  {'ar': "الفاصل الأسبوعي — اخترق {h} لكن تراجع، يجب العودة والإغلاق فوق {h}", 'en': "Weekly — broke {h} but pulled back, must close above {h}"},
-    'panel_weekly_below':  {'ar': "الفاصل الأسبوعي — الإغلاق فوق: {h}",                 'en': "Weekly — needs close above: {h}"},
-    'panel_daily_above':   {'ar': "الفاصل اليومي إيجابي فوق {h}",                       'en': "Daily positive above {h}"},
-    'panel_daily_broke':   {'ar': "الفاصل اليومي — اخترق {h} لكن تراجع، يجب العودة والإغلاق فوق {h}",  'en': "Daily — broke {h} but pulled back, must close above {h}"},
-    'panel_daily_below':   {'ar': "الفاصل اليومي — الإغلاق فوق: {h}",                   'en': "Daily — needs close above: {h}"},
-    # summary sentence parts
-    'panel_summary_positive':  {'ar': "الزبدة: السهم إيجابي، {parts}.",                 'en': "Summary: Stock is positive, {parts}."},
-    'panel_summary_improving': {'ar': "الزبدة: السهم يتحسن، {parts}.",                  'en': "Summary: Stock is improving, {parts}."},
-    'panel_summary_pressure':  {'ar': "الزبدة: السهم لا زال تحت الضغط، {parts}.",       'en': "Summary: Stock still under pressure, {parts}."},
-    # daily part
-    'panel_part_daily_above':  {'ar': "الفاصل اليومي ايجابي فوق {h}",  'en': "daily positive above {h}"},
-    'panel_part_daily_broke':  {'ar': "لبدء ردة الفعل يجب العودة والإغلاق فوق {h}", 'en': "needs to close above {h} to start a reaction"},
-    'panel_part_daily_below':  {'ar': "لبدء ردة الفعل يحتاج الإغلاق فوق {h}",       'en': "needs close above {h} to start a reaction"},
-    # weekly part
-    'panel_part_weekly_above': {'ar': "الفاصل الاسبوعي ايجابي فوق {h}", 'en': "weekly positive above {h}"},
-    'panel_part_weekly_broke': {'ar': "للإيجابية يجب العودة والإغلاق فوق {h}", 'en': "must return and close above {h} for positivity"},
-    'panel_part_weekly_below': {'ar': "للإيجابية يحتاج العودة فوق {h}",        'en': "needs to return above {h} for positivity"},
-    # monthly part
-    'panel_part_monthly_above': {'ar': "الفاصل الشهري ايجابي فوق {h}",          'en': "monthly positive above {h}"},
-    'panel_part_monthly_broke': {'ar': "لفتح الموجة يجب العودة والإغلاق الشهري فوق {h}", 'en': "must close monthly above {h} to open the wave"},
-    'panel_part_monthly_below': {'ar': "لفتح الموجة يحتاج الإغلاق الشهري فوق {h}",      'en': "needs monthly close above {h} to open the wave"},
-    'panel_disclaimer': {
-        'ar': "القراءة على مدرسة القوة الرقمية الثلاثية — ليست دعوة للبيع والشراء | {date}",
-        'en': "Based on Triple Digital Power method — not a buy/sell recommendation | {date}",
-    },
-    # chart labels
-    'qr_chart_title_strict': {'ar': "متشدد", 'en': "Strict"},
-    'qr_chart_title_normal': {'ar': "عادي",  'en': "Normal"},
-    'qr_chart_abc':          {'ar': " | ABC", 'en': " | ABC"},
-    'qr_price_label':        {'ar': "السعر",  'en': "Price"},
-    'qr_volume_label':       {'ar': "الحجم",  'en': "Volume"},
-    # QR timeframe labels
-    'qr_tf_monthly': {'ar': "شهري",   'en': "Monthly"},
-    'qr_tf_weekly':  {'ar': "أسبوعي", 'en': "Weekly"},
-    'qr_tf_daily':   {'ar': "يومي",   'en': "Daily"},
-
-    # ══════════════════════════════════════════════════════
-    # WOLFE CHART LABELS (inside plot_wolfe_chart)
-    # ══════════════════════════════════════════════════════
-    'wolfe_bullish_label':  {'ar': "ولفي صاعد",  'en': "Bullish Wolfe"},
-    'wolfe_bearish_label':  {'ar': "ولفي هابط",  'en': "Bearish Wolfe"},
-    'wolfe_close_label':    {'ar': "الإغلاق",    'en': "Close"},
-    'wolfe_wave5_label':    {'ar': "الموجة 5",   'en': "Wave 5"},
-    'wolfe_target_label':   {'ar': "4 ← 1",      'en': "1 → 4"},
-    'wolfe_ratio_label':    {'ar': "النسبة",      'en': "Return"},
-    'wolfe_interval_label': {'ar': "الفاصل",      'en': "TF"},
-
-    # ══════════════════════════════════════════════════════
-    # SCORE / SIGNALS (compute_score_criteria, gen_signals)
-    # ══════════════════════════════════════════════════════
-    'score_criteria': {
-        'ar': {
-            '1':  '1. السعر > متوسط 7',
-            '2':  '2. السعر > متوسط 20',
-            '3':  '3. السعر > متوسط 50',
-            '4':  '4. السعر > متوسط 200',
-            '5':  '5. متوسط 50 > متوسط 200',
-            '6':  '6. ترتيب المتوسطات إيجابي',
-            '7':  '7. خط الماكد > خط الإشارة',
-            '8':  '8. الماكد هستوجرام > 0',
-            '9':  '9. مؤشر القوة النسبية > 50',
-            '10': '10. مؤشر معدل التغير > 0',
-            '11': '11. مؤشر ADX > 25',
-            '12': '12. مؤشر +DI > مؤشر -DI',
-            '13': '13. مؤشر OBV صاعد',
-            '14': '14. سيولة شرائية مسيطرة',
-            '15': '15. السعر > سحابة الإيشيموكو',
-            '16': '16. خط التنكن > خط الكيجن',
-            '17': '17. مؤشر SAR إيجابي',
-            '18': '18. السعر > مؤشر التمساح',
-            '19': '19. السعر > خط منتصف البولينجر',
-            '20': '20. السعر > قمة الأسبوع السابق',
-        },
-        'en': {
-            '1':  '1. Price > MA 7',
-            '2':  '2. Price > MA 20',
-            '3':  '3. Price > MA 50',
-            '4':  '4. Price > MA 200',
-            '5':  '5. MA 50 > MA 200',
-            '6':  '6. MAs in positive order',
-            '7':  '7. MACD > Signal Line',
-            '8':  '8. MACD Histogram > 0',
-            '9':  '9. RSI > 50',
-            '10': '10. ROC > 0',
-            '11': '11. ADX > 25',
-            '12': '12. +DI > -DI',
-            '13': '13. OBV Rising',
-            '14': '14. Buying volume dominant',
-            '15': '15. Price > Ichimoku Cloud',
-            '16': '16. Tenkan > Kijun',
-            '17': '17. SAR Positive',
-            '18': '18. Price > Alligator',
-            '19': '19. Price > Bollinger Mid',
-            '20': '20. Price > Last Week High',
-        },
-    },
-    'signal_labels': {
-        'ar': {
-            'sma20':    'السعر مقابل SMA 20',
-            'sma50':    'السعر مقابل SMA 50',
-            'sma200':   'السعر مقابل SMA 200',
-            'ema20':    'السعر مقابل EMA 20',
-            'ema50':    'السعر مقابل EMA 50',
-            'ema200':   'السعر مقابل EMA 200',
-            'sma_cross':'تقاطع SMA 50 / 200',
-            'ema_cross':'تقاطع EMA 50 / 200',
-            'rsi':      'RSI (14)',
-            'macd':     'MACD',
-            'roc12':    'ROC 12',
-            'adx':      'اتجاه ADX',
-            'volume':   'الحجم',
-        },
-        'en': {
-            'sma20':    'Price vs SMA 20',
-            'sma50':    'Price vs SMA 50',
-            'sma200':   'Price vs SMA 200',
-            'ema20':    'Price vs EMA 20',
-            'ema50':    'Price vs EMA 50',
-            'ema200':   'Price vs EMA 200',
-            'sma_cross':'SMA 50 / 200 Cross',
-            'ema_cross':'EMA 50 / 200 Cross',
-            'rsi':      'RSI (14)',
-            'macd':     'MACD',
-            'roc12':    'ROC 12',
-            'adx':      'ADX Trend',
-            'volume':   'Volume',
-        },
-    },
-    'signal_values': {
-        'ar': {
-            'bullish':         'صاعد ▲',
-            'bearish':         'هابط ▼',
-            'golden_cross':    'تقاطع ذهبي ▲',
-            'death_cross':     'تقاطع سلبي ▼',
-            'rsi_overbought':  'تشبع شراء ({v:.1f})',
-            'rsi_oversold':    'تشبع بيع ({v:.1f})',
-            'rsi_neutral':     'محايد ({v:.1f})',
-            'roc_strong_up':   'زخم صاعد قوي ({v:.2f}%)',
-            'roc_up':          'زخم صاعد ({v:.2f}%)',
-            'roc_down':        'زخم هابط ({v:.2f}%)',
-            'roc_strong_down': 'زخم هابط قوي ({v:.2f}%)',
-            'adx_strong_up':   'اتجاه صاعد قوي ({v:.0f})',
-            'adx_weak_up':     'اتجاه صاعد ضعيف ({v:.0f})',
-            'adx_strong_down': 'اتجاه هابط قوي ({v:.0f})',
-            'adx_weak_down':   'اتجاه هابط ضعيف ({v:.0f})',
-            'vol_high':        'حجم مرتفع ({r:.1f}x)',
-            'vol_low':         'حجم منخفض ({r:.1f}x)',
-            'vol_normal':      'حجم طبيعي ({r:.1f}x)',
-        },
-        'en': {
-            'bullish':         'Bullish ▲',
-            'bearish':         'Bearish ▼',
-            'golden_cross':    'Golden Cross ▲',
-            'death_cross':     'Death Cross ▼',
-            'rsi_overbought':  'Overbought ({v:.1f})',
-            'rsi_oversold':    'Oversold ({v:.1f})',
-            'rsi_neutral':     'Neutral ({v:.1f})',
-            'roc_strong_up':   'Strong Bullish Momentum ({v:.2f}%)',
-            'roc_up':          'Bullish Momentum ({v:.2f}%)',
-            'roc_down':        'Bearish Momentum ({v:.2f}%)',
-            'roc_strong_down': 'Strong Bearish Momentum ({v:.2f}%)',
-            'adx_strong_up':   'Strong Uptrend ({v:.0f})',
-            'adx_weak_up':     'Weak Uptrend ({v:.0f})',
-            'adx_strong_down': 'Strong Downtrend ({v:.0f})',
-            'adx_weak_down':   'Weak Downtrend ({v:.0f})',
-            'vol_high':        'High Volume ({r:.1f}x)',
-            'vol_low':         'Low Volume ({r:.1f}x)',
-            'vol_normal':      'Normal Volume ({r:.1f}x)',
-        },
-    },
-    'recommendation': {
-        'ar': {
-            'strong_positive': 'إيجابي +',
-            'positive':        'إيجابي',
-            'strong_negative': 'سلبي +',
-            'negative':        'سلبي',
-            'neutral':         'حياد',
-        },
-        'en': {
-            'strong_positive': 'Strong Positive',
-            'positive':        'Positive',
-            'strong_negative': 'Strong Negative',
-            'negative':        'Negative',
-            'neutral':         'Neutral',
-        },
-    },
-    'decision': {
-        'ar': {'pos': 'إيجابي', 'neg': 'سلبي', 'neu': 'حياد'},
-        'en': {'pos': 'Positive', 'neg': 'Negative', 'neu': 'Neutral'},
-    },
-
-    # ══════════════════════════════════════════════════════
-    # CANDLE PATTERNS
-    # ══════════════════════════════════════════════════════
-    'candle_patterns': {
-        'ar': {
-            'doji':             'دوجي',
-            'hammer':           'المطرقة',
-            'hanging_man':      'المشنقة',
-            'shooting_star':    'النجمة الساقطة',
-            'inv_hammer':       'المطرقة المقلوبة',
-            'bull_engulf':      'الابتلاع الصعودي',
-            'bear_engulf':      'الابتلاع الهبوطي',
-            'morning_star':     'نجمة الصباح',
-            'evening_star':     'نجمة المساء',
-            'three_soldiers':   'ثلاثة جنود بيض',
-            'three_crows':      'ثلاثة غربان سوداء',
-            'bull_harami':      'هارامي صعودي',
-            'bear_harami':      'هارامي هبوطي',
-            'tweezer_bottom':   'قاع الملقط',
-            'tweezer_top':      'قمة الملقط',
-            'dark_cloud':       'الغيمة الداكنة',
-            'piercing':         'خط الاختراق',
-            'spinning_top':     'القمة الدوارة',
-            'marubozu_bull':    'ماروبوزو صعودي',
-            'marubozu_bear':    'ماروبوزو هبوطي',
-            'bull_kicker':      'كيكر صعودي',
-            'bear_kicker':      'كيكر هبوطي',
-        },
-        'en': {
-            'doji':             'Doji',
-            'hammer':           'Hammer',
-            'hanging_man':      'Hanging Man',
-            'shooting_star':    'Shooting Star',
-            'inv_hammer':       'Inverted Hammer',
-            'bull_engulf':      'Bullish Engulfing',
-            'bear_engulf':      'Bearish Engulfing',
-            'morning_star':     'Morning Star',
-            'evening_star':     'Evening Star',
-            'three_soldiers':   'Three White Soldiers',
-            'three_crows':      'Three Black Crows',
-            'bull_harami':      'Bullish Harami',
-            'bear_harami':      'Bearish Harami',
-            'tweezer_bottom':   'Tweezer Bottom',
-            'tweezer_top':      'Tweezer Top',
-            'dark_cloud':       'Dark Cloud Cover',
-            'piercing':         'Piercing Line',
-            'spinning_top':     'Spinning Top',
-            'marubozu_bull':    'Bullish Marubozu',
-            'marubozu_bear':    'Bearish Marubozu',
-            'bull_kicker':      'Bullish Kicker',
-            'bear_kicker':      'Bearish Kicker',
-        },
-    },
-
-    # ══════════════════════════════════════════════════════
-    # PDF REPORT SECTION LABELS
-    # ══════════════════════════════════════════════════════
-    'pdf': {
-        'ar': {
-            'title':              'التقرير الفني الشامل',
-            'subtitle':           'تحليل فني متكامل للأسواق المالية',
-            'generated':          'تاريخ الإنشاء',
-            'sector':             'القطاع',
-            'industry':           'الصناعة',
-            'exchange':           'السوق',
-            'currency':           'العملة',
-            # price section
-            'current_price':      'السعر الحالي',
-            'open':               'الافتتاح',
-            'high':               'الأعلى',
-            'low':                'الأدنى',
-            'prev_close':         'الإغلاق السابق',
-            'change':             'التغيير',
-            'change_pct':         'نسبة التغيير',
-            '52w_high':           'أعلى 52 أسبوع',
-            '52w_low':            'أدنى 52 أسبوع',
-            # fundamental
-            'market_cap':         'القيمة السوقية',
-            'shares':             'عدد الأسهم',
-            'float_shares':       'الأسهم المتداولة',
-            'par_value':          'القيمة الاسمية',
-            'eps':                'ربح السهم',
-            'pe':                 'مكرر الربح',
-            'pb':                 'مضاعف القيمة الدفترية',
-            'book_value':         'القيمة الدفترية',
-            'ps':                 'مضاعف المبيعات',
-            'ev_ebitda':          'EV/EBITDA',
-            'beta':               'بيتا',
-            'dividend':           'توزيع الأرباح',
-            'dividend_yield':     'عائد الأرباح',
-            'payout_ratio':       'نسبة التوزيع',
-            # financial
-            'revenue':            'الإيرادات',
-            'net_income':         'صافي الربح',
-            'ebitda':             'EBITDA',
-            'gross_margin':       'هامش الربح الإجمالي',
-            'op_margin':          'هامش الربح التشغيلي',
-            'net_margin':         'هامش الربح الصافي',
-            'roe':                'العائد على حقوق المساهمين',
-            'roa':                'العائد على الأصول',
-            'current_ratio':      'نسبة التداول',
-            'quick_ratio':        'نسبة السيولة السريعة',
-            'debt_equity':        'نسبة الدين للحقوق',
-            'total_cash':         'إجمالي النقد',
-            'total_debt':         'إجمالي الديون',
-            # volume
-            'volume':             'حجم التداول',
-            'avg_volume':         'متوسط الحجم',
-            'trading_value':      'قيمة التداول',
-            'trades_count':       'عدد الصفقات',
-            # performance
-            'performance':        'الأداء',
-            '1day':               'يوم واحد',
-            '1week':              'أسبوع',
-            '1month':             'شهر',
-            '3months':            '3 أشهر',
-            '6months':            '6 أشهر',
-            '1year':              'سنة',
-            'ytd':                'منذ بداية العام',
-            # risk
-            'risk':               'مؤشرات المخاطر',
-            'daily_vol':          'التذبذب اليومي',
-            'annual_vol':         'التذبذب السنوي',
-            'sharpe':             'نسبة شارب',
-            'sortino':            'نسبة سورتينو',
-            'max_dd':             'أقصى تراجع',
-            'avg_daily_ret':      'متوسط العائد اليومي',
-            'best_day':           'أفضل يوم',
-            'worst_day':          'أسوأ يوم',
-            # indicators
-            'indicators':         'المؤشرات الفنية',
-            'signals':            'الإشارات الفنية',
-            'score':              'النتيجة',
-            'recommendation':     'التوصية',
-            # candles
-            'candle_patterns':    'نماذج الشموع اليابانية',
-            'bullish_pattern':    'صعودي',
-            'bearish_pattern':    'هبوطي',
-            'neutral_pattern':    'محايد',
-            # charts
-            'price_chart':        'المخطط السعري',
-            'ichimoku_chart':     'مخطط الإيشيموكو',
-            'macd_rsi_chart':     'مخطط MACD و RSI',
-            'drawdown_chart':     'مخطط التراجع',
-            # footer
-            'disclaimer':         'هذا التقرير للأغراض المعلوماتية فقط وليس توصية بالشراء أو البيع',
-            # score section
-            'out_of':             'من أصل',
-            'criteria':           'معيار',
-        },
-        'en': {
-            'title':              'Comprehensive Technical Report',
-            'subtitle':           'Full Technical Analysis',
-            'generated':          'Generated',
-            'sector':             'Sector',
-            'industry':           'Industry',
-            'exchange':           'Exchange',
-            'currency':           'Currency',
-            'current_price':      'Current Price',
-            'open':               'Open',
-            'high':               'High',
-            'low':                'Low',
-            'prev_close':         'Prev Close',
-            'change':             'Change',
-            'change_pct':         'Change %',
-            '52w_high':           '52W High',
-            '52w_low':            '52W Low',
-            'market_cap':         'Market Cap',
-            'shares':             'Shares',
-            'float_shares':       'Float Shares',
-            'par_value':          'Par Value',
-            'eps':                'EPS',
-            'pe':                 'P/E Ratio',
-            'pb':                 'P/B Ratio',
-            'book_value':         'Book Value',
-            'ps':                 'P/S Ratio',
-            'ev_ebitda':          'EV/EBITDA',
-            'beta':               'Beta',
-            'dividend':           'Dividend',
-            'dividend_yield':     'Dividend Yield',
-            'payout_ratio':       'Payout Ratio',
-            'revenue':            'Revenue',
-            'net_income':         'Net Income',
-            'ebitda':             'EBITDA',
-            'gross_margin':       'Gross Margin',
-            'op_margin':          'Operating Margin',
-            'net_margin':         'Net Margin',
-            'roe':                'ROE',
-            'roa':                'ROA',
-            'current_ratio':      'Current Ratio',
-            'quick_ratio':        'Quick Ratio',
-            'debt_equity':        'Debt/Equity',
-            'total_cash':         'Total Cash',
-            'total_debt':         'Total Debt',
-            'volume':             'Volume',
-            'avg_volume':         'Avg Volume',
-            'trading_value':      'Trading Value',
-            'trades_count':       'Trades Count',
-            'performance':        'Performance',
-            '1day':               '1 Day',
-            '1week':              '1 Week',
-            '1month':             '1 Month',
-            '3months':            '3 Months',
-            '6months':            '6 Months',
-            '1year':              '1 Year',
-            'ytd':                'YTD',
-            'risk':               'Risk Indicators',
-            'daily_vol':          'Daily Volatility',
-            'annual_vol':         'Annual Volatility',
-            'sharpe':             'Sharpe Ratio',
-            'sortino':            'Sortino Ratio',
-            'max_dd':             'Max Drawdown',
-            'avg_daily_ret':      'Avg Daily Return',
-            'best_day':           'Best Day',
-            'worst_day':          'Worst Day',
-            'indicators':         'Technical Indicators',
-            'signals':            'Technical Signals',
-            'score':              'Score',
-            'recommendation':     'Recommendation',
-            'candle_patterns':    'Candlestick Patterns',
-            'bullish_pattern':    'Bullish',
-            'bearish_pattern':    'Bearish',
-            'neutral_pattern':    'Neutral',
-            'price_chart':        'Price Chart',
-            'ichimoku_chart':     'Ichimoku Chart',
-            'macd_rsi_chart':     'MACD & RSI Chart',
-            'drawdown_chart':     'Drawdown Chart',
-            'disclaimer':         'This report is for informational purposes only and is not a buy/sell recommendation',
-            'out_of':             'out of',
-            'criteria':           'criteria',
-        },
+    'invalid_data': {
+        'ar': "بيانات غير صالحة.",
+        'en': "Invalid data.",
     },
 }
 
 
 def t(key: str, lang: str, **kwargs) -> str:
-    """Translate key → lang, with optional .format() kwargs."""
+    """
+    Translate a key to the given language.
+    Falls back to Arabic if key/lang not found.
+    Supports .format() kwargs.
+    """
     entry = TRANSLATIONS.get(key, {})
-    text  = entry.get(lang) or entry.get('ar') or key
+    text = entry.get(lang) or entry.get('ar') or key
     if kwargs:
         try:
             text = text.format(**kwargs)
@@ -747,27 +329,6 @@ def t(key: str, lang: str, **kwargs) -> str:
             pass
     return text
 
-
-def tpdf(key: str, lang: str) -> str:
-    """Shortcut for PDF label translations."""
-    return TRANSLATIONS['pdf'].get(lang, TRANSLATIONS['pdf']['ar']).get(key, key)
-
-
-def tsig(key: str, lang: str, **kwargs) -> str:
-    """Shortcut for signal value translations."""
-    tmpl = TRANSLATIONS['signal_values'].get(lang, TRANSLATIONS['signal_values']['ar']).get(key, key)
-    if kwargs:
-        try:
-            return tmpl.format(**kwargs)
-        except (KeyError, ValueError):
-            pass
-    return tmpl
-
-
-def tcandle(key: str, lang: str) -> str:
-    """Shortcut for candle pattern name translations."""
-    return TRANSLATIONS['candle_patterns'].get(lang, TRANSLATIONS['candle_patterns']['ar']).get(key, key)
-#################1
 # ─────────────────────────────────────────────────────────────
 # 1. FONT SETUP
 # ─────────────────────────────────────────────────────────────
@@ -833,6 +394,7 @@ def _init_fonts():
 
 ARABIC_FONT = _init_fonts()
 logger.info(f'Fonts initialised. Arabic chart font: {ARABIC_FONT}')
+
 #######################################################################
 # ─────────────────────────────────────────────────────────────
 # 2. ARABIC TEXT HELPERS
@@ -1440,7 +1002,7 @@ def _enrich_with_STOCKS(ticker: str, info: dict) -> None:
     #     # STOCKS EPS is empty → fall back to yfinance
     #     _ensure_eps_formatted(info)
     #     logger.info(f"STOCKS EPS empty for {ticker}, using yfinance fallback")
-        
+
     # ────────────────────────────────────────────────────────
     # 2. القيمة الدفترية (Book Value)
     # ────────────────────────────────────────────────────────
@@ -2065,162 +1627,174 @@ def compute_performance(df, df2):
     return pers, risk, dd
 
 
-def compute_score_criteria(d, lang='ar'):
+def compute_score_criteria(d):
     last = d.iloc[-1]
     c = float(last['Close'])
     criteria = {}
     score = 0
-    labels = TRANSLATIONS['score_criteria'][lang]
-
-    ema7   = float(last['EMA7'])   if pd.notna(last['EMA7'])   else 0
-    ema20  = float(last['EMA20'])  if pd.notna(last['EMA20'])  else 0
-    ema50  = float(last['EMA50'])  if pd.notna(last['EMA50'])  else 0
-    ema200 = float(last['EMA200']) if pd.notna(last['EMA200']) else 0
-
     checks = [
-        (labels['1'],  pd.notna(last['EMA7'])   and c > float(last['EMA7'])),
-        (labels['2'],  pd.notna(last['EMA20'])  and c > float(last['EMA20'])),
-        (labels['3'],  pd.notna(last['EMA50'])  and c > float(last['EMA50'])),
-        (labels['4'],  pd.notna(last['EMA200']) and c > float(last['EMA200'])),
-        (labels['5'],  pd.notna(last['EMA50'])  and pd.notna(last['EMA200']) and float(last['EMA50']) > float(last['EMA200'])),
-        (labels['6'],  ema7 > ema20 > ema50 > ema200),
-        (labels['7'],  pd.notna(last['MACD'])   and pd.notna(last['MACD_Sig']) and float(last['MACD']) > float(last['MACD_Sig'])),
-        (labels['8'],  pd.notna(last['MACD_H']) and float(last['MACD_H']) > 0),
-        (labels['9'],  pd.notna(last['RSI'])    and float(last['RSI']) > 50),
-        (labels['10'], pd.notna(last['ROC12'])  and float(last['ROC12']) > 0),
-        (labels['11'], pd.notna(last['ADX'])    and float(last['ADX']) > 25),
-        (labels['12'], pd.notna(last['PDI'])    and pd.notna(last['MDI']) and float(last['PDI']) > float(last['MDI'])),
+        ('1. السعر > متوسط 7', pd.notna(last['EMA7']) and c > float(last['EMA7'])),
+        ('2. السعر > متوسط 20', pd.notna(last['EMA20']) and c > float(last['EMA20'])),
+        ('3. السعر > متوسط 50', pd.notna(last['EMA50']) and c > float(last['EMA50'])),
+        ('4. السعر > متوسط 200', pd.notna(last['EMA200']) and c > float(last['EMA200'])),
     ]
-
+    ema7 = float(last['EMA7']) if pd.notna(last['EMA7']) else 0
+    ema20 = float(last['EMA20']) if pd.notna(last['EMA20']) else 0
+    ema50 = float(last['EMA50']) if pd.notna(last['EMA50']) else 0
+    ema200 = float(last['EMA200']) if pd.notna(last['EMA200']) else 0
+    checks += [
+        ('5. متوسط 50 > متوسط 200', pd.notna(last['EMA50']) and pd.notna(last['EMA200']) and float(last['EMA50']) > float(last['EMA200'])),
+        ('6. ترتيب المتوسطات إيجابي', ema7 > ema20 > ema50 > ema200),
+        ('7. خط الماكد > خط الإشارة', pd.notna(last['MACD']) and pd.notna(last['MACD_Sig']) and float(last['MACD']) > float(last['MACD_Sig'])),
+        ('8. الماكد هستوجرام > 0', pd.notna(last['MACD_H']) and float(last['MACD_H']) > 0),
+        ('9. مؤشر القوة النسبية > 50', pd.notna(last['RSI']) and float(last['RSI']) > 50),
+        #('10. ROC 12 إيجابي - زخم صاعد', pd.notna(last['ROC12']) and float(last['ROC12']) > 0),
+        ('10. مؤشر معدل التغير > 0', pd.notna(last['ROC12']) and float(last['ROC12']) > 0),
+        ('11. مؤشر ADX > 25', pd.notna(last['ADX']) and float(last['ADX']) > 25),
+        ('12. مؤشر +DI > مؤشر -DI', pd.notna(last['PDI']) and pd.notna(last['MDI']) and float(last['PDI']) > float(last['MDI'])),
+    ]
     if len(d) >= 5:
         obv_curr = float(last['OBV']) if pd.notna(last['OBV']) else 0
         obv_prev = float(d.iloc[-5]['OBV']) if pd.notna(d.iloc[-5]['OBV']) else 0
-        checks.append((labels['13'], obv_curr > obv_prev))
+        checks.append(('13. مؤشر OBV صاعد', obv_curr > obv_prev))
     else:
-        checks.append((labels['13'], False))
-
-    checks.append((labels['14'], pd.notna(last['Bull_Volume']) and pd.notna(last['Bear_Volume']) and float(last['Bull_Volume']) > float(last['Bear_Volume'])))
-
+        checks.append(('13. مؤشر OBV صاعد', False))
+    checks += [
+        ('14. سيولة شرائية مسيطرة', pd.notna(last['Bull_Volume']) and pd.notna(last['Bear_Volume']) and float(last['Bull_Volume']) > float(last['Bear_Volume'])),
+    ]
     sa = float(last['Senkou_A']) if pd.notna(last['Senkou_A']) else 0
     sb = float(last['Senkou_B']) if pd.notna(last['Senkou_B']) else 0
     kumo_top = max(sa, sb)
     checks += [
-        (labels['15'], c > kumo_top and kumo_top > 0),
-        (labels['16'], pd.notna(last['Tenkan']) and pd.notna(last['Kijun']) and float(last['Tenkan']) > float(last['Kijun'])),
-        (labels['17'], pd.notna(last['SAR'])    and c > float(last['SAR'])),
+        ('15. السعر > سحابة الإيشيموكو', c > kumo_top and kumo_top > 0),
+        ('16. خط التنكن > خط الكيجن', pd.notna(last['Tenkan']) and pd.notna(last['Kijun']) and float(last['Tenkan']) > float(last['Kijun'])),
+        ('17. مؤشر SAR إيجابي', pd.notna(last['SAR']) and c > float(last['SAR'])),
     ]
-
-    jaw   = float(last['Alligator_Jaw'])   if pd.notna(last['Alligator_Jaw'])   else 0
+    jaw = float(last['Alligator_Jaw']) if pd.notna(last['Alligator_Jaw']) else 0
     teeth = float(last['Alligator_Teeth']) if pd.notna(last['Alligator_Teeth']) else 0
-    lips  = float(last['Alligator_Lips'])  if pd.notna(last['Alligator_Lips'])  else 0
-    checks.append((labels['18'], c > max(jaw, teeth, lips) and max(jaw, teeth, lips) > 0))
-    checks.append((labels['19'], pd.notna(last['BB_M']) and c > float(last['BB_M'])))
-
+    lips = float(last['Alligator_Lips']) if pd.notna(last['Alligator_Lips']) else 0
+    checks += [
+        ('18. السعر > مؤشر التمساح', c > max(jaw, teeth, lips) and max(jaw, teeth, lips) > 0),
+        ('19. السعر > خط منتصف البولينجر', pd.notna(last['BB_M']) and c > float(last['BB_M'])),
+    ]
     if len(d) >= 5:
         week_high = d['High'].iloc[-6:-1].max()
-        checks.append((labels['20'], c > float(week_high)))
+        checks.append(('20. السعر > قمة الأسبوع السابق', c > float(week_high)))
     else:
-        checks.append((labels['20'], False))
-
+        checks.append(('20. السعر > قمة الأسبوع السابق', False))
     for lbl, cond in checks:
         if cond:
             criteria[lbl] = ('✓', 1); score += 1
         else:
             criteria[lbl] = ('✗', 0)
-
     return criteria, score
 
-def gen_signals(d, lang='ar'):
-    sig  = {}
+
+def gen_signals(d):
+    sig = {}
     last = d.iloc[-1]
-    c    = float(last['Close'])
-    sl   = TRANSLATIONS['signal_labels'][lang]
-    sv   = TRANSLATIONS['signal_values'][lang]
-
-    for col, key in [('SMA20','sma20'), ('SMA50','sma50'), ('SMA200','sma200')]:
+    c = float(last['Close'])
+    for col, lbl in [('SMA20','السعر مقابل SMA 20'),('SMA50','السعر مقابل SMA 50'),('SMA200','السعر مقابل SMA 200')]:
         v = float(last[col]) if pd.notna(last[col]) else None
         if v is not None:
-            sig[sl[key]] = (sv['bullish'], 1) if c > v else (sv['bearish'], -1)
-
-    for col, key in [('EMA20','ema20'), ('EMA50','ema50'), ('EMA200','ema200')]:
+            sig[lbl] = ('صاعد ▲', 1) if c > v else ('هابط ▼', -1)
+    for col, lbl in [('EMA20','السعر مقابل EMA 20'),('EMA50','السعر مقابل EMA 50'),('EMA200','السعر مقابل EMA 200')]:
         v = float(last[col]) if pd.notna(last[col]) else None
         if v is not None:
-            sig[sl[key]] = (sv['bullish'], 1) if c > v else (sv['bearish'], -1)
-
-    sma50  = float(last['SMA50'])  if pd.notna(last['SMA50'])  else None
+            sig[lbl] = ('صاعد ▲', 1) if c > v else ('هابط ▼', -1)
+    sma50 = float(last['SMA50']) if pd.notna(last['SMA50']) else None
     sma200 = float(last['SMA200']) if pd.notna(last['SMA200']) else None
     if sma50 and sma200:
-        sig[sl['sma_cross']] = (sv['golden_cross'], 1) if sma50 > sma200 else (sv['death_cross'], -1)
-
-    ema50  = float(last['EMA50'])  if pd.notna(last['EMA50'])  else None
+        sig['تقاطع SMA 50 / 200'] = ('تقاطع ذهبي ▲', 1) if sma50 > sma200 else ('تقاطع سلبي ▼', -1)
+    ema50 = float(last['EMA50']) if pd.notna(last['EMA50']) else None
     ema200 = float(last['EMA200']) if pd.notna(last['EMA200']) else None
     if ema50 and ema200:
-        sig[sl['ema_cross']] = (sv['golden_cross'], 1) if ema50 > ema200 else (sv['death_cross'], -1)
-
+        sig['تقاطع EMA 50 / 200'] = ('تقاطع ذهبي ▲', 1) if ema50 > ema200 else ('تقاطع سلبي ▼', -1)
     rsi = float(last['RSI']) if pd.notna(last['RSI']) else None
     if rsi is not None:
-        if rsi > 70:
-            sig[sl['rsi']] = (sv['rsi_overbought'].format(v=rsi), -1)
-        elif rsi < 30:
-            sig[sl['rsi']] = (sv['rsi_oversold'].format(v=rsi), 1)
-        else:
-            sig[sl['rsi']] = (sv['rsi_neutral'].format(v=rsi), 0)
-
+        if rsi > 70:   sig['RSI (14)'] = (f'تشبع شراء ({rsi:.1f})', -1)
+        elif rsi < 30: sig['RSI (14)'] = (f'تشبع بيع ({rsi:.1f})', 1)
+        else:          sig['RSI (14)'] = (f'محايد ({rsi:.1f})', 0)
     mh = float(last['MACD_H']) if pd.notna(last['MACD_H']) else None
     if mh is not None:
-        sig[sl['macd']] = (sv['bullish'], 1) if mh > 0 else (sv['bearish'], -1)
-
+        sig['MACD'] = ('صاعد ▲', 1) if mh > 0 else ('هابط ▼', -1)
     roc12 = float(last['ROC12']) if pd.notna(last['ROC12']) else None
     if roc12 is not None:
-        if roc12 > 5:
-            sig[sl['roc12']] = (sv['roc_strong_up'].format(v=roc12), 1)
-        elif roc12 > 0:
-            sig[sl['roc12']] = (sv['roc_up'].format(v=roc12), 1)
-        elif roc12 > -5:
-            sig[sl['roc12']] = (sv['roc_down'].format(v=roc12), -1)
-        else:
-            sig[sl['roc12']] = (sv['roc_strong_down'].format(v=roc12), -1)
-
-    adx   = float(last['ADX']) if pd.notna(last['ADX']) else None
-    pdi   = float(last['PDI']) if pd.notna(last['PDI']) else None
+        if roc12 > 5:     sig['ROC 12'] = (f'زخم صاعد قوي ({roc12:.2f}%)', 1)
+        elif roc12 > 0:   sig['ROC 12'] = (f'زخم صاعد ({roc12:.2f}%)', 1)
+        elif roc12 > -5:  sig['ROC 12'] = (f'زخم هابط ({roc12:.2f}%)', -1)
+        else:             sig['ROC 12'] = (f'زخم هابط قوي ({roc12:.2f}%)', -1)
+    adx = float(last['ADX']) if pd.notna(last['ADX']) else None
+    pdi = float(last['PDI']) if pd.notna(last['PDI']) else None
     mdi_v = float(last['MDI']) if pd.notna(last['MDI']) else None
     if all(x is not None for x in [adx, pdi, mdi_v]):
-        if pdi > mdi_v:
-            key = 'adx_strong_up' if adx > 25 else 'adx_weak_up'
-            sig[sl['adx']] = (sv[key].format(v=adx), 1 if adx > 25 else 0)
-        else:
-            key = 'adx_strong_down' if adx > 25 else 'adx_weak_down'
-            sig[sl['adx']] = (sv[key].format(v=adx), -1 if adx > 25 else 0)
-
+        trend = 'قوي' if adx > 25 else 'ضعيف'
+        if pdi > mdi_v: sig['اتجاه ADX'] = (f'اتجاه صاعد {trend} ({adx:.0f})', 1 if adx > 25 else 0)
+        else:           sig['اتجاه ADX'] = (f'اتجاه هابط {trend} ({adx:.0f})', -1 if adx > 25 else 0)
     vavg = d['Volume'].rolling(20, min_periods=1).mean().iloc[-1]
     vnow = float(last['Volume'])
     if pd.notna(vavg) and vavg > 0:
         vr = vnow / vavg
-        if vr > 1.5:
-            vtxt = sv['vol_high'].format(r=vr)
-        elif vr < 0.5:
-            vtxt = sv['vol_low'].format(r=vr)
-        else:
-            vtxt = sv['vol_normal'].format(r=vr)
-        sig[sl['volume']] = (vtxt, 0)
-
+        vtxt = f'حجم مرتفع ({vr:.1f}x)' if vr > 1.5 else (f'حجم منخفض ({vr:.1f}x)' if vr < 0.5 else f'حجم طبيعي ({vr:.1f}x)')
+        sig['الحجم'] = (vtxt, 0)
     signal_score = sum(val[1] for val in sig.values())
     return sig, signal_score
 
-def recommendation(score, lang='ar'):
-    rec = TRANSLATIONS['recommendation'][lang]
-    if score >= 16:   return rec['strong_positive'], GREEN_HEX
-    elif score >= 12: return rec['positive'],        '#66BB6A'
-    elif score <= 4:  return rec['strong_negative'], RED_HEX
-    elif score <= 8:  return rec['negative'],        '#EF5350'
-    return rec['neutral'], ORANGE_HEX
+
+def recommendation(score):
+    if score >= 16: return 'إيجابي +', GREEN_HEX
+    elif score >= 12: return 'إيجابي', '#66BB6A'
+    elif score <= 4: return 'سلبي +', RED_HEX
+    elif score <= 8: return 'سلبي', '#EF5350'
+    return 'حياد', ORANGE_HEX
 
 
-def decision_text(v, lang='ar'):
-    dec = TRANSLATIONS['decision'][lang]
-    return dec['pos'] if v > 0 else (dec['neg'] if v < 0 else dec['neu'])
+def decision_text(v):
+    return 'إيجابي' if v > 0 else 'سلبي' if v < 0 else 'حياد'
 
 # ################الشموع############################
+# def detect_candle_patterns(df):
+#     patterns = []
+#     if len(df) < 3: return patterns
+#     o = df['Open'].values.astype(float); h = df['High'].values.astype(float)
+#     l = df['Low'].values.astype(float);  c = df['Close'].values.astype(float)
+#     dates = df.index
+#     def body(i): return abs(c[i]-o[i])
+#     def candle(i): return h[i]-l[i]
+#     def upper_shadow(i): return h[i]-max(c[i],o[i])
+#     def lower_shadow(i): return min(c[i],o[i])-l[i]
+#     for i in range(2, len(df)):
+#         avg_body = np.mean([body(j) for j in range(max(0,i-5),i)]) or 1e-9
+#         date_lbl = dates[i].strftime('%Y-%m-%d')
+#         if body(i) < 0.05*candle(i) and candle(i) > 0:
+#             patterns.append((date_lbl,'دوجي','Doji',None)); continue
+#         if lower_shadow(i) > 2*body(i) and upper_shadow(i) < 0.3*body(i) and body(i) > 0:
+#             if c[i-1] < o[i-1]: patterns.append((date_lbl,'المطرقة','Hammer',True))
+#             else:                patterns.append((date_lbl,'المشنقة','Hanging Man',False))
+#             continue
+#         if upper_shadow(i) > 2*body(i) and lower_shadow(i) < 0.3*body(i) and body(i) > 0:
+#             if c[i-1] > o[i-1]: patterns.append((date_lbl,'النجمة الساقطة','Shooting Star',False))
+#             else:                patterns.append((date_lbl,'المطرقة المقلوبة','Inverted Hammer',True))
+#             continue
+#         if c[i-1]<o[i-1] and c[i]>o[i] and o[i]<c[i-1] and c[i]>o[i-1]:
+#             patterns.append((date_lbl,'الابتلاع الصعودي','Bullish Engulfing',True)); continue
+#         if c[i-1]>o[i-1] and c[i]<o[i] and o[i]>c[i-1] and c[i]<o[i-1]:
+#             patterns.append((date_lbl,'الابتلاع الهبوطي','Bearish Engulfing',False)); continue
+#         if i >= 2:
+#             if c[i-2]<o[i-2] and body(i-1)<0.3*body(i-2) and c[i]>o[i] and c[i]>(o[i-2]+c[i-2])/2:
+#                 patterns.append((date_lbl,'نجمة الصباح','Morning Star',True)); continue
+#             if c[i-2]>o[i-2] and body(i-1)<0.3*body(i-2) and c[i]<o[i] and c[i]<(o[i-2]+c[i-2])/2:
+#                 patterns.append((date_lbl,'نجمة المساء','Evening Star',False)); continue
+#             if all(c[j]>o[j] for j in [i-2,i-1,i]) and c[i-1]>c[i-2] and c[i]>c[i-1] and all(body(j)>avg_body*0.8 for j in [i-2,i-1,i]):
+#                 patterns.append((date_lbl,'ثلاثة جنود بيض','Three White Soldiers',True)); continue
+#             if all(c[j]<o[j] for j in [i-2,i-1,i]) and c[i-1]<c[i-2] and c[i]<c[i-1] and all(body(j)>avg_body*0.8 for j in [i-2,i-1,i]):
+#                 patterns.append((date_lbl,'ثلاثة غربان سوداء','Three Black Crows',False)); continue
+#     seen = set(); unique = []
+#     for p in reversed(patterns):
+#         if p[2] not in seen:
+#             seen.add(p[2]); unique.append(p)
+#         if len(unique) == 5: break
+#     return list(reversed(unique))
 #YASIR
 # ################الشموع محدثة############################
 def detect_candle_patterns(df):
@@ -3213,7 +2787,7 @@ def _draw_sr_lines(ax, sup, res, xmax, d_ind=None, pivots=None):
     for idx, (price, text, color, bg, edge_clr, fsize) in enumerate(items):
         ly_frac = to_y_frac(label_ys[idx])
         x_frac = far_frac if use_far[idx] else near_frac
-        
+
 
         ax.annotate(
             text,
@@ -3606,8 +3180,8 @@ class Report:
         #self._font(False,8); c.drawCentredString(PAGE_W/2, PAGE_H-57*mm, rtl(f'النتيجة {score}/20'))
         c.setFillColor(WHITE); self._font(True,11); c.drawCentredString(MG+30*mm, PAGE_H-50*mm, rtl(rec_txt))
         self._font(False,8); c.drawCentredString(MG+30*mm, PAGE_H-54*mm, rtl(f'النتيجة {score}/20'))
-        
-        
+
+
         col_bw=CW/3-4*mm; col_bh=18*mm; col_gap=4*mm
         x1=MG; x2=MG+col_bw+col_gap; x3=MG+2*(col_bw+col_gap)
         y1=PAGE_H-110*mm; y2=y1-col_bh-col_gap; y3=y2-col_bh-col_gap; y4=y3-col_bh-col_gap
@@ -3663,19 +3237,19 @@ class Report:
         self._foot()
         c = self.c
         y = PAGE_H - 44 * mm
-    
+
         # ── Section 1: الدعوم والمقاومات (full-width) ──
         y = self._stitle(y, 'الدعوم والمقاومات')
         y = self._img(y, main_img, 78 * mm)
-        
+
         # Add 1cm spacing here
         y -= 10 * mm
-    
+
         # ── Section 2: SMA (right) | EMA (left) side-by-side ──
         mid_x = MG + CW / 2
         right_title_x = PAGE_W - MG
         left_title_x  = mid_x - 4 * mm
-    
+
         c.setFillColor(NAVY); self._font(True, 9)
         c.drawRightString(right_title_x, y,
                           rtl('المتوسطات المتحركة البسيطة (SMA)'))
@@ -3685,20 +3259,20 @@ class Report:
         c.line(mid_x + 2 * mm, y - 3, PAGE_W - MG, y - 3)
         c.line(MG,             y - 3, mid_x - 2 * mm, y - 3)
         y -= 8 * mm
-    
+
         sma_img.seek(0); img_sma = ImageReader(sma_img)
         ema_img.seek(0); img_ema = ImageReader(ema_img)
         dw = (CW / 2) - 3 * mm
         maxh = 58 * mm
-    
+
         ratio_sma = img_sma.getSize()[1] / img_sma.getSize()[0]
         dh_sma = min(dw * ratio_sma, maxh)
         dw_sma = dh_sma / ratio_sma
-    
+
         ratio_ema = img_ema.getSize()[1] / img_ema.getSize()[0]
         dh_ema = min(dw * ratio_ema, maxh)
         dw_ema = dh_ema / ratio_ema
-    
+
         x_sma = PAGE_W - MG - dw_sma          # right
         x_ema = MG                              # left
         c.drawImage(img_sma, x_sma, y - dh_sma, dw_sma, dh_sma)
@@ -3867,637 +3441,77 @@ class Report:
 # ─────────────────────────────────────────────────────────────
 _executor = ThreadPoolExecutor(max_workers=4)
 
-def _build_report_sync(ticker_input: str, lang: str = 'ar'):
-    """
-    Build a full PDF technical report for the given ticker.
-    All labels, section headers, and text adapt to the chosen language.
-    """
-    # ── 1. Resolve ticker ──────────────────────────────────────────
-    ticker = find_ticker(ticker_input)
-    if ticker is None:
-        # Try appending .SR
-        candidate = ticker_input.upper()
-        if not candidate.endswith('.SR'):
-            candidate = candidate + '.SR'
-        if candidate in COMPANY_NAMES:
-            ticker = candidate
-        else:
-            raise ValueError(
-                f"❌ لم يتم التعرف على الرمز: {ticker_input}"
-                if lang == 'ar'
-                else f"❌ Symbol not recognised: {ticker_input}"
-            )
 
-    display_ticker = ticker.split('.')[0]
+def _build_report_sync(ticker_input: str):
+    """Run in thread pool. Returns (pdf_bytes, summary_text) or raises."""
+    ti = ticker_input.strip()
+    if not ti:
+        raise ValueError('رمز فارغ')
+    if ti.replace('.', '').isdigit() and '.' not in ti:
+        ticker = ti + '.SR'; display_ticker = ti
+    else:
+        ticker = ti.upper(); display_ticker = ticker
 
-    # ── 2. Fetch data ──────────────────────────────────────────────
     df, df2, info = fetch_data(ticker)
-    if df is None or df.empty:
+    if df is None or len(df) < 30:
         raise ValueError(
-            f"❌ لا تتوفر بيانات للرمز: {ticker}"
-            if lang == 'ar'
-            else f"❌ No data available for: {ticker}"
-        )
+            f'❌ البيانات غير كافية للرمز: {display_ticker}\n'
+            'تأكد من صحة رقم الشركة.')
 
-    # ── 3. Compute indicators / signals / score ────────────────────
-    d                    = compute_indicators(df)
-    pers, risk, dd       = compute_performance(df, df2)
-    criteria, score      = compute_score_criteria(d, lang=lang)
-    sig, signal_score    = gen_signals(d, lang=lang)
-    rec_text, rec_color  = recommendation(score, lang=lang)
-    patterns             = detect_candle_patterns(df, lang=lang)
+    d = compute_indicators(df)
+    pers, risk, dd = compute_performance(df, df2)
+    sig, _ = gen_signals(d)
+    score_criteria, score = compute_score_criteria(d)
+    sup, res = find_sr(df, d_ind=d)
+    rec_txt, rec_color = recommendation(score)
+    patterns = detect_candle_patterns(df)
+    divergences = detect_divergences(d)
+    review_sections = gen_technical_review(
+        d, sig, score, sup, res, info,
+        patterns=patterns, divergences=divergences)
 
-    last      = d.iloc[-1]
-    price_now = float(last['Close'])
-    company   = get_name(ticker)
+    # ── Generate all chart images ──
+    main_img       = make_main_chart(d, sup=sup, res=res)
+    p_img          = make_price_chart(d, sup=sup, res=res)
+    ema_img        = make_ema_chart(d, sup=sup, res=res)
+    alligator_img  = make_alligator_chart(d)          # ← NEW
+    supertrend_img = make_supertrend_chart(d)          # ← NEW
+    t_img          = make_tech_chart(d)
+    bb_img         = make_bb_chart(d)
+    dd_img         = make_dd_chart(dd)
+    v_img          = make_volume_chart(d)
+    g_img          = make_gauge_chart(score)
+    ichi_img       = make_ichimoku_chart(d)
+    cpat_img       = make_candle_pattern_chart(d, patterns)
+    cci_img        = make_cci_willr_chart(d)
 
-    # ── 4. PDF label shortcuts ─────────────────────────────────────
-    L = TRANSLATIONS['pdf'][lang]   # dict of all PDF labels in chosen lang
+    price = float(df['Close'].iloc[-1])
+    prev  = float(df['Close'].iloc[-2]) if len(df) > 1 else price
+    chg   = (price / prev - 1) * 100
 
-    # ── 5. Build charts ────────────────────────────────────────────
-
-    # ── 5a. Price + MA + BB + Volume chart ──
-    fig_price, axes = plt.subplots(
-        2, 1, figsize=(14, 8),
-        gridspec_kw={'height_ratios': [0.75, 0.25]},
-        facecolor='white',
-    )
-    ax_p, ax_v = axes
-    dates = d.index
-
-    ax_p.plot(dates, d['Close'],   color='#1565C0', lw=1.5, label='Close')
-    ax_p.plot(dates, d['SMA20'],   color='#FF9800', lw=1.0, ls='--', label='SMA 20')
-    ax_p.plot(dates, d['SMA50'],   color='#E53935', lw=1.0, ls='--', label='SMA 50')
-    ax_p.plot(dates, d['SMA200'],  color='#6A1B9A', lw=1.2, ls='-',  label='SMA 200')
-    ax_p.fill_between(dates, d['BB_U'], d['BB_L'], alpha=0.07, color='#1565C0')
-    ax_p.plot(dates, d['BB_U'],    color='#1565C0', lw=0.6, ls=':')
-    ax_p.plot(dates, d['BB_L'],    color='#1565C0', lw=0.6, ls=':')
-
-    ax_p.set_facecolor('white')
-    ax_p.grid(color='#EEEEEE', lw=0.5)
-    ax_p.legend(fontsize=7, loc='upper left')
-
-    title_str = (
-        f"{ar(company)} — {ar(L['price_chart'])}"
-        if lang == 'ar'
-        else f"{company} — {L['price_chart']}"
-    )
-    ax_p.set_title(title_str, fontsize=11, fontweight='bold',
-                   fontproperties=MPL_FONT_PROP if lang == 'ar' else None)
-
-    colors_v = ['#26A69A' if float(d['Close'].iloc[i]) >= float(d['Open'].iloc[i])
-                else '#EF5350' for i in range(len(d))]
-    ax_v.bar(dates, d['Volume'], color=colors_v, alpha=0.7)
-    ax_v.set_facecolor('white')
-    ax_v.grid(color='#EEEEEE', lw=0.5)
-    vol_label = ar(L['volume']) if lang == 'ar' else L['volume']
-    ax_v.set_ylabel(vol_label, fontsize=8,
-                    fontproperties=MPL_FONT_PROP if lang == 'ar' else None)
-    ax_v.xaxis.set_major_formatter(mdates.DateFormatter('%b %y'))
-    plt.tight_layout()
-    price_buf = chart_bytes(fig_price)
-
-    # ── 5b. Ichimoku chart ──
-    fig_ichi, ax_i = plt.subplots(figsize=(14, 5), facecolor='white')
-    ax_i.plot(dates, d['Close'],   color='#1565C0', lw=1.4, label='Close')
-    ax_i.plot(dates, d['Tenkan'],  color='#E53935', lw=0.9, label='Tenkan')
-    ax_i.plot(dates, d['Kijun'],   color='#1B5E20', lw=0.9, label='Kijun')
-
-    valid = d['Senkou_A'].notna() & d['Senkou_B'].notna()
-    if valid.any():
-        ax_i.fill_between(
-            dates[valid],
-            d['Senkou_A'][valid], d['Senkou_B'][valid],
-            where=d['Senkou_A'][valid] >= d['Senkou_B'][valid],
-            alpha=0.2, color='#26A69A', label='Cloud +',
-        )
-        ax_i.fill_between(
-            dates[valid],
-            d['Senkou_A'][valid], d['Senkou_B'][valid],
-            where=d['Senkou_A'][valid] < d['Senkou_B'][valid],
-            alpha=0.2, color='#EF5350', label='Cloud -',
-        )
-
-    ax_i.set_facecolor('white')
-    ax_i.grid(color='#EEEEEE', lw=0.5)
-    ax_i.legend(fontsize=7, loc='upper left')
-    ichi_title = (
-        f"{ar(company)} — {ar(L['ichimoku_chart'])}"
-        if lang == 'ar'
-        else f"{company} — {L['ichimoku_chart']}"
-    )
-    ax_i.set_title(ichi_title, fontsize=11, fontweight='bold',
-                   fontproperties=MPL_FONT_PROP if lang == 'ar' else None)
-    ax_i.xaxis.set_major_formatter(mdates.DateFormatter('%b %y'))
-    plt.tight_layout()
-    ichi_buf = chart_bytes(fig_ichi)
-
-    # ── 5c. MACD + RSI chart ──
-    fig_mr, (ax_m, ax_r) = plt.subplots(
-        2, 1, figsize=(14, 6),
-        gridspec_kw={'height_ratios': [0.5, 0.5]},
-        facecolor='white',
-    )
-    ax_m.plot(dates, d['MACD'],     color='#1565C0', lw=1.2, label='MACD')
-    ax_m.plot(dates, d['MACD_Sig'], color='#E53935', lw=1.0, label='Signal')
-    colors_h = ['#26A69A' if float(v) >= 0 else '#EF5350' for v in d['MACD_H']]
-    ax_m.bar(dates, d['MACD_H'], color=colors_h, alpha=0.6)
-    ax_m.axhline(0, color='#888888', lw=0.6)
-    ax_m.set_facecolor('white')
-    ax_m.grid(color='#EEEEEE', lw=0.5)
-    ax_m.legend(fontsize=7, loc='upper left')
-    ax_m.set_title('MACD', fontsize=10, fontweight='bold')
-
-    ax_r.plot(dates, d['RSI'], color='#6A1B9A', lw=1.2, label='RSI')
-    ax_r.axhline(70, color='#E53935', lw=0.8, ls='--')
-    ax_r.axhline(30, color='#26A69A', lw=0.8, ls='--')
-    ax_r.axhline(50, color='#888888', lw=0.5, ls=':')
-    ax_r.fill_between(dates, d['RSI'], 70,
-                       where=(d['RSI'] >= 70), alpha=0.15, color='#E53935')
-    ax_r.fill_between(dates, d['RSI'], 30,
-                       where=(d['RSI'] <= 30), alpha=0.15, color='#26A69A')
-    ax_r.set_ylim(0, 100)
-    ax_r.set_facecolor('white')
-    ax_r.grid(color='#EEEEEE', lw=0.5)
-    ax_r.legend(fontsize=7, loc='upper left')
-    ax_r.set_title('RSI (14)', fontsize=10, fontweight='bold')
-    ax_r.xaxis.set_major_formatter(mdates.DateFormatter('%b %y'))
-    plt.tight_layout()
-    macd_rsi_buf = chart_bytes(fig_mr)
-
-    # ── 5d. Drawdown chart ──
-    fig_dd, ax_dd = plt.subplots(figsize=(14, 3), facecolor='white')
-    ax_dd.fill_between(dd.index, dd.values * 100, 0,
-                        alpha=0.6, color='#E53935')
-    ax_dd.plot(dd.index, dd.values * 100, color='#B71C1C', lw=1.0)
-    ax_dd.set_facecolor('white')
-    ax_dd.grid(color='#EEEEEE', lw=0.5)
-    dd_title = ar(L['drawdown_chart']) if lang == 'ar' else L['drawdown_chart']
-    ax_dd.set_title(dd_title, fontsize=10, fontweight='bold',
-                    fontproperties=MPL_FONT_PROP if lang == 'ar' else None)
-    ax_dd.xaxis.set_major_formatter(mdates.DateFormatter('%b %y'))
-    plt.tight_layout()
-    dd_buf = chart_bytes(fig_dd)
-
-    # ── 6. Build PDF ───────────────────────────────────────────────
     pdf_buf = BytesIO()
-    c_pdf   = pdfcanvas.Canvas(pdf_buf, pagesize=A4)
-
-    def new_page():
-        c_pdf.showPage()
-        _draw_header(c_pdf, ticker, company, lang)
-
-    def _draw_header(cv, tkr, comp, lg):
-        cv.setFillColor(NAVY)
-        cv.rect(0, PAGE_H - 22*mm, PAGE_W, 22*mm, fill=1, stroke=0)
-        cv.setFillColor(WHITE)
-        cv.setFont(AR_FONT_BOLD if lg == 'ar' else 'Helvetica-Bold', 13)
-        title_txt = (
-            rtl(f"{comp} — {L['title']}")
-            if lg == 'ar'
-            else f"{comp} — {L['title']}"
-        )
-        cv.drawCentredString(PAGE_W / 2, PAGE_H - 14*mm, title_txt)
-
-    def _section_header(cv, y, title_txt, lg):
-        cv.setFillColor(TEAL)
-        cv.rect(MG, y - 1*mm, CW, 8*mm, fill=1, stroke=0)
-        cv.setFillColor(WHITE)
-        cv.setFont(AR_FONT_BOLD if lg == 'ar' else 'Helvetica-Bold', 10)
-        display = rtl(title_txt) if lg == 'ar' else title_txt
-        cv.drawCentredString(PAGE_W / 2, y + 1.5*mm, display)
-        return y - 12*mm
-
-    def _kv_row(cv, y, label, value, value_color=None, lg='ar'):
-        """Draw a key-value row. RTL for Arabic, LTR for English."""
-        cv.setFont(AR_FONT if lg == 'ar' else 'Helvetica', 9)
-        cv.setFillColor(TXTDARK)
-
-        if lg == 'ar':
-            # Label on right, value on left
-            cv.drawRightString(PAGE_W - MG - 2*mm, y, rtl(str(label)))
-            if value_color:
-                cv.setFillColor(value_color)
-            cv.drawString(MG + 2*mm, y, str(value))
-        else:
-            # Label on left, value on right
-            cv.drawString(MG + 2*mm, y, str(label))
-            if value_color:
-                cv.setFillColor(value_color)
-            cv.drawRightString(PAGE_W - MG - 2*mm, y, str(value))
-
-        cv.setFillColor(TXTDARK)
-        return y - 5.5*mm
-
-    def _two_col_kv(cv, y, left_label, left_val, right_label, right_val,
-                    lcolor=None, rcolor=None, lg='ar'):
-        """Two key-value pairs side by side."""
-        mid = PAGE_W / 2
-        cv.setFont(AR_FONT if lg == 'ar' else 'Helvetica', 9)
-        cv.setFillColor(TXTDARK)
-
-        if lg == 'ar':
-            cv.drawRightString(PAGE_W - MG - 2*mm, y, rtl(str(right_label)))
-            cv.setFillColor(rcolor or TXTDARK)
-            cv.drawString(mid + 2*mm, y, str(right_val))
-            cv.setFillColor(TXTDARK)
-            cv.drawRightString(mid - 2*mm, y, rtl(str(left_label)))
-            cv.setFillColor(lcolor or TXTDARK)
-            cv.drawString(MG + 2*mm, y, str(left_val))
-        else:
-            cv.drawString(MG + 2*mm, y, str(left_label))
-            cv.setFillColor(lcolor or TXTDARK)
-            cv.drawString(MG + 40*mm, y, str(left_val))
-            cv.setFillColor(TXTDARK)
-            cv.drawString(mid + 2*mm, y, str(right_label))
-            cv.setFillColor(rcolor or TXTDARK)
-            cv.drawString(mid + 40*mm, y, str(right_val))
-
-        cv.setFillColor(TXTDARK)
-        return y - 5.5*mm
-
-    # ── Page 1: Header + Company Info + Price ──
-    _draw_header(c_pdf, ticker, company, lang)
-    y = PAGE_H - 28*mm
-
-    # Subtitle
-    c_pdf.setFont(AR_FONT if lang == 'ar' else 'Helvetica', 9)
-    c_pdf.setFillColor(DGRAY)
-    sub = (
-        rtl(L['subtitle'])
-        if lang == 'ar'
-        else L['subtitle']
-    )
-    c_pdf.drawCentredString(PAGE_W / 2, y, sub)
-    y -= 6*mm
-
-    # Generated date
-    gen_str = (
-        f"{ar(L['generated'])}: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
-        if lang == 'ar'
-        else f"{L['generated']}: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
-    )
-    c_pdf.setFont(AR_FONT if lang == 'ar' else 'Helvetica', 8)
-    c_pdf.setFillColor(DGRAY)
-    c_pdf.drawCentredString(PAGE_W / 2, y, gen_str)
-    y -= 10*mm
-
-    # ── Section: Company info ──
-    y = _section_header(c_pdf, y, company if lang == 'en' else company, lang)
-
-    sec_name, ind_name = get_sector_industry(ticker)
-    rows_info = [
-        (L['sector'],   sec_name or '-'),
-        (L['industry'], ind_name or '-'),
-        (L['exchange'], info.get('exchange', 'Tadawul')),
-        (L['currency'], info.get('currency', 'SAR')),
-    ]
-    for lbl, val in rows_info:
-        y = _kv_row(c_pdf, y, lbl, tx(val), lg=lang)
-
-    y -= 3*mm
-
-    # ── Section: Price Data ──
-    section_title = L['price_chart'] if lang == 'en' else 'بيانات السعر'
-    y = _section_header(c_pdf, y, section_title, lang)
-
-    prev_close = info.get('previousClose') or info.get('regularMarketPreviousClose') or 0
-    change     = price_now - float(prev_close) if prev_close else 0
-    change_pct = (change / float(prev_close) * 100) if prev_close else 0
-    chg_color  = GREEN if change >= 0 else RED
-
-    price_rows = [
-        (L['current_price'], f"{price_now:.2f}",      None),
-        (L['prev_close'],    f"{prev_close:.2f}",     None),
-        (L['change'],        f"{change:+.2f}",        chg_color),
-        (L['change_pct'],    f"{change_pct:+.2f}%",   chg_color),
-        (L['open'],          f"{info.get('open', info.get('regularMarketOpen', '-')):.2f}"
-                             if info.get('open') else '-',                                    None),
-        (L['52w_high'],      f"{info.get('fiftyTwoWeekHigh', '-')}",  None),
-        (L['52w_low'],       f"{info.get('fiftyTwoWeekLow',  '-')}",  None),
-    ]
-    for lbl, val, col in price_rows:
-        y = _kv_row(c_pdf, y, lbl, val, value_color=col, lg=lang)
-        if y < 30*mm:
-            new_page(); y = PAGE_H - 30*mm
-
-    y -= 3*mm
-
-    # ── Section: Fundamentals ──
-    fund_title = (
-        'البيانات الأساسية' if lang == 'ar'
-        else 'Fundamental Data'
-    )
-    y = _section_header(c_pdf, y, fund_title, lang)
-
-    mktcap_str,  _ = fmt_n(info.get('marketCap'))
-    revenue_str, _ = fmt_n(info.get('totalRevenue'))
-    ni_str,      _ = fmt_n(info.get('netIncomeToCommon'))
-    shares_str,  _ = fmt_n(info.get('sharesOutstanding'))
-    cash_str,    _ = fmt_n(info.get('totalCash'))
-    debt_str,    _ = fmt_n(info.get('totalDebt'))
-    ebitda_str,  _ = fmt_n(info.get('ebitda'))
-
-    pe_display = (
-        info.get('trailingPE_display')
-        or (f"{info['trailingPE']:.2f}" if info.get('trailingPE') else '-')
-    )
-    pb_display = f"{info['priceToBook']:.2f}" if info.get('priceToBook') else '-'
-    bv_display = f"{info['bookValue']:.2f}"   if info.get('bookValue')   else '-'
-    eps_display = info.get('trailingEpsFormatted', '-')
-
-    roe_str, _ = fmt_p(info.get('returnOnEquity'))
-    roa_str, _ = fmt_p(info.get('returnOnAssets'))
-    gm_str,  _ = fmt_p(info.get('grossMargins'))
-    om_str,  _ = fmt_p(info.get('operatingMargins'))
-    nm_str,  _ = fmt_p(info.get('profitMargins'))
-    div_str, _ = fmt_n(info.get('dividendRate'))
-    dy_str,  _ = fmt_p(info.get('dividendYield'))
-    pr_str,  _ = fmt_p(info.get('payoutRatio'))
-    par_str     = f"{info['parValue']:.2f}" if info.get('parValue') else '-'
-
-    fund_rows = [
-        (L['market_cap'],    mktcap_str),
-        (L['shares'],        shares_str),
-        (L['par_value'],     par_str),
-        (L['eps'],           eps_display),
-        (L['pe'],            pe_display),
-        (L['pb'],            pb_display),
-        (L['book_value'],    bv_display),
-        (L['revenue'],       revenue_str),
-        (L['net_income'],    ni_str),
-        (L['ebitda'],        ebitda_str),
-        (L['gross_margin'],  gm_str),
-        (L['op_margin'],     om_str),
-        (L['net_margin'],    nm_str),
-        (L['roe'],           roe_str),
-        (L['roa'],           roa_str),
-        (L['current_ratio'], f"{info['currentRatio']:.2f}"  if info.get('currentRatio')  else '-'),
-        (L['quick_ratio'],   f"{info['quickRatio']:.2f}"    if info.get('quickRatio')    else '-'),
-        (L['debt_equity'],   f"{info['debtToEquity']:.2f}"  if info.get('debtToEquity')  else '-'),
-        (L['total_cash'],    cash_str),
-        (L['total_debt'],    debt_str),
-        (L['beta'],          f"{info['beta']:.3f}"           if info.get('beta')          else '-'),
-        (L['dividend'],      div_str),
-        (L['dividend_yield'],dy_str),
-        (L['payout_ratio'],  pr_str),
-    ]
-    for lbl, val in fund_rows:
-        y = _kv_row(c_pdf, y, lbl, val, lg=lang)
-        if y < 30*mm:
-            new_page(); y = PAGE_H - 30*mm
-
-    y -= 3*mm
-
-    # ── Section: Trading volume ──
-    vol_title = (
-        'بيانات التداول' if lang == 'ar'
-        else 'Trading Data'
-    )
-    y = _section_header(c_pdf, y, vol_title, lang)
-
-    vol_str,    _ = fmt_n(info.get('volume'))
-    avgvol_str, _ = fmt_n(info.get('averageVolume'))
-    tv_str,     _ = fmt_n(info.get('tradingValue'))
-    tc_str,     _ = fmt_n(info.get('tradesCount'))
-
-    vol_rows = [
-        (L['volume'],       vol_str),
-        (L['avg_volume'],   avgvol_str),
-        (L['trading_value'],tv_str),
-        (L['trades_count'], tc_str),
-    ]
-    for lbl, val in vol_rows:
-        y = _kv_row(c_pdf, y, lbl, val, lg=lang)
-        if y < 30*mm:
-            new_page(); y = PAGE_H - 30*mm
-
-    # ── Page break before charts ──
-    new_page()
-    y = PAGE_H - 30*mm
-
-    # ── Section: Price chart ──
-    y = _section_header(c_pdf, y, L['price_chart'], lang)
-    chart_h = 85*mm
-    c_pdf.drawImage(
-        ImageReader(price_buf),
-        MG, y - chart_h, CW, chart_h,
-        preserveAspectRatio=True,
-    )
-    y -= chart_h + 5*mm
-    if y < 30*mm:
-        new_page(); y = PAGE_H - 30*mm
-
-    # ── Section: Ichimoku chart ──
-    y = _section_header(c_pdf, y, L['ichimoku_chart'], lang)
-    ichi_h = 65*mm
-    c_pdf.drawImage(
-        ImageReader(ichi_buf),
-        MG, y - ichi_h, CW, ichi_h,
-        preserveAspectRatio=True,
-    )
-    y -= ichi_h + 5*mm
-    if y < 30*mm:
-        new_page(); y = PAGE_H - 30*mm
-
-    # ── Section: MACD / RSI chart ──
-    y = _section_header(c_pdf, y, L['macd_rsi_chart'], lang)
-    mr_h = 65*mm
-    c_pdf.drawImage(
-        ImageReader(macd_rsi_buf),
-        MG, y - mr_h, CW, mr_h,
-        preserveAspectRatio=True,
-    )
-    y -= mr_h + 5*mm
-    if y < 30*mm:
-        new_page(); y = PAGE_H - 30*mm
-
-    # ── Section: Drawdown chart ──
-    y = _section_header(c_pdf, y, L['drawdown_chart'], lang)
-    dd_h = 35*mm
-    c_pdf.drawImage(
-        ImageReader(dd_buf),
-        MG, y - dd_h, CW, dd_h,
-        preserveAspectRatio=True,
-    )
-    y -= dd_h + 5*mm
-
-    # ── Page break before performance ──
-    new_page()
-    y = PAGE_H - 30*mm
-
-    # ── Section: Performance ──
-    y = _section_header(c_pdf, y, L['performance'], lang)
-
-    perf_key_map = {
-        '1 Day':    L['1day'],
-        '1 Week':   L['1week'],
-        '1 Month':  L['1month'],
-        '3 Months': L['3months'],
-        '6 Months': L['6months'],
-        '1 Year':   L['1year'],
-        'YTD':      L['ytd'],
-    }
-    for key, val in pers.items():
-        lbl_display = perf_key_map.get(key, key)
-        val_str     = f"{val:+.2f}%"
-        col         = GREEN if val >= 0 else RED
-        y = _kv_row(c_pdf, y, lbl_display, val_str, value_color=col, lg=lang)
-        if y < 30*mm:
-            new_page(); y = PAGE_H - 30*mm
-
-    y -= 3*mm
-
-    # ── Section: Risk ──
-    y = _section_header(c_pdf, y, L['risk'], lang)
-
-    risk_key_map = {
-        'Daily Volatility':   L['daily_vol'],
-        'Annual Volatility':  L['annual_vol'],
-        'Sharpe Ratio':       L['sharpe'],
-        'Sortino Ratio':      L['sortino'],
-        'Max Drawdown':       L['max_dd'],
-        'Avg Daily Return':   L['avg_daily_ret'],
-        'Best Day':           L['best_day'],
-        'Worst Day':          L['worst_day'],
-    }
-    for key, val in risk.items():
-        lbl_display = risk_key_map.get(key, key)
-        y = _kv_row(c_pdf, y, lbl_display, str(val), lg=lang)
-        if y < 30*mm:
-            new_page(); y = PAGE_H - 30*mm
-
-    y -= 3*mm
-
-    # ── Section: Technical Score ──
-    score_title = (
-        f"{ar(L['score'])} ({score} {ar(L['out_of'])} 20)"
-        if lang == 'ar'
-        else f"{L['score']} ({score} {L['out_of']} 20)"
-    )
-    y = _section_header(c_pdf, y, score_title, lang)
-
-    # Recommendation badge
-    badge_w = 55*mm
-    badge_x = (PAGE_W - badge_w) / 2
-    c_pdf.setFillColor(HexColor(rec_color))
-    c_pdf.roundRect(badge_x, y - 6*mm, badge_w, 8*mm, 3*mm, fill=1, stroke=0)
-    c_pdf.setFillColor(WHITE)
-    c_pdf.setFont(AR_FONT_BOLD if lang == 'ar' else 'Helvetica-Bold', 11)
-    rec_display = ar(rec_text) if lang == 'ar' else rec_text
-    c_pdf.drawCentredString(PAGE_W / 2, y - 2*mm, rec_display)
-    y -= 12*mm
-
-    # Score criteria list
-    for crit_label, (symbol, _) in criteria.items():
-        color = GREEN if symbol == '✓' else RED
-        c_pdf.setFillColor(color)
-        c_pdf.setFont(AR_FONT if lang == 'ar' else 'Helvetica', 8)
-        display = (
-            f"{symbol}  {ar(crit_label)}"
-            if lang == 'ar'
-            else f"{symbol}  {crit_label}"
-        )
-        if lang == 'ar':
-            c_pdf.drawRightString(PAGE_W - MG - 2*mm, y, display)
-        else:
-            c_pdf.drawString(MG + 2*mm, y, display)
-        y -= 5*mm
-        if y < 30*mm:
-            new_page(); y = PAGE_H - 30*mm
-
-    y -= 3*mm
-
-    # ── Section: Technical Signals ──
-    y = _section_header(c_pdf, y, L['signals'], lang)
-
-    for sig_label, (sig_val, sig_dir) in sig.items():
-        col = GREEN if sig_dir > 0 else (RED if sig_dir < 0 else DGRAY)
-        c_pdf.setFillColor(TXTDARK)
-        c_pdf.setFont(AR_FONT if lang == 'ar' else 'Helvetica', 8)
-
-        if lang == 'ar':
-            c_pdf.drawRightString(PAGE_W - MG - 2*mm, y, ar(str(sig_label)))
-            c_pdf.setFillColor(col)
-            c_pdf.drawString(MG + 2*mm, y, ar(str(sig_val)))
-        else:
-            c_pdf.drawString(MG + 2*mm, y, str(sig_label))
-            c_pdf.setFillColor(col)
-            c_pdf.drawRightString(PAGE_W - MG - 2*mm, y, str(sig_val))
-
-        c_pdf.setFillColor(TXTDARK)
-        y -= 5.5*mm
-        if y < 30*mm:
-            new_page(); y = PAGE_H - 30*mm
-
-    y -= 3*mm
-
-    # ── Section: Candlestick Patterns ──
-    if patterns:
-        y = _section_header(c_pdf, y, L['candle_patterns'], lang)
-        for date_str, name, eng_name, is_bull in patterns:
-            if is_bull is True:
-                pat_type = L['bullish_pattern']
-                col = GREEN
-            elif is_bull is False:
-                pat_type = L['bearish_pattern']
-                col = RED
-            else:
-                pat_type = L['neutral_pattern']
-                col = DGRAY
-
-            c_pdf.setFont(AR_FONT if lang == 'ar' else 'Helvetica', 8)
-            c_pdf.setFillColor(TXTDARK)
-
-            if lang == 'ar':
-                # date  |  Arabic name  |  type
-                line = f"{date_str}  —  {ar(name)}  —  {ar(pat_type)}"
-                c_pdf.drawRightString(PAGE_W - MG - 2*mm, y, line)
-            else:
-                # date  |  English name  |  type
-                line = f"{date_str}  —  {eng_name}  —  {pat_type}"
-                c_pdf.drawString(MG + 2*mm, y, line)
-
-            c_pdf.setFillColor(col)
-            arrow = '▲' if is_bull else ('▼' if is_bull is False else '●')
-            if lang == 'ar':
-                c_pdf.drawString(MG + 2*mm, y, arrow)
-            else:
-                c_pdf.drawRightString(PAGE_W - MG - 2*mm, y, arrow)
-
-            c_pdf.setFillColor(TXTDARK)
-            y -= 5.5*mm
-            if y < 30*mm:
-                new_page(); y = PAGE_H - 30*mm
-
-    # ── Footer disclaimer on last page ──
-    c_pdf.setFont(AR_FONT if lang == 'ar' else 'Helvetica', 7)
-    c_pdf.setFillColor(DGRAY)
-    disclaimer = ar(L['disclaimer']) if lang == 'ar' else L['disclaimer']
-    c_pdf.drawCentredString(PAGE_W / 2, 12*mm, disclaimer)
-
-    # ── Finalise PDF ──
-    c_pdf.save()
+    rpt = Report(pdf_buf, ticker, info, display_ticker)
+    rpt.cover(price, chg, info, rec_txt, rec_color, score)
+    rpt.main_charts_page(main_img, p_img, ema_img,
+                         alligator_img, supertrend_img)       # ← CHANGED
+    rpt.tech_page(t_img, bb_img)
+    rpt.ichimoku_page(ichi_img, cpat_img)
+    rpt.perf_page(pers, risk, dd_img, v_img, score_criteria, score)
+    rpt.fund_page(info)
+    rpt.signal_page(g_img, sig, score, sup, res, d)
+    rpt.cci_willr_page(cci_img, patterns, divergences, d)
+    rpt.review_page(review_sections, score)
+    rpt.save()
     pdf_buf.seek(0)
 
-    # ── Build Telegram summary text ──
-    if lang == 'ar':
-        summary = (
-            f"📊 *{ar(company)}*\n"
-            f"💰 {ar(L['current_price'])}: `{price_now:.2f}`\n"
-            f"📈 {ar(L['change'])}: `{change:+.2f}` ({change_pct:+.2f}%)\n"
-            f"🏆 {ar(L['score'])}: `{score}/20` — {ar(rec_text)}\n"
-            f"📅 {ar(L['generated'])}: `{datetime.now().strftime('%Y-%m-%d')}`"
-        )
-    else:
-        summary = (
-            f"📊 *{company}*\n"
-            f"💰 {L['current_price']}: `{price_now:.2f}`\n"
-            f"📈 {L['change']}: `{change:+.2f}` ({change_pct:+.2f}%)\n"
-            f"🏆 {L['score']}: `{score}/20` — {rec_text}\n"
-            f"📅 {L['generated']}: `{datetime.now().strftime('%Y-%m-%d')}`"
-        )
-
+    summary = (
+        f"📊 *{display_ticker}*\n"
+        f"السعر الحالي   : `{price:.2f}`\n"
+        f"التغير اليومي  : `{chg:+.2f}%`\n"
+        f"النتيجة        : `{score}/20`\n"
+        f"التحليل        : `{rec_txt}`\n"
+        f"الصفحات        : `{rpt.pn}`"
+    )
     return pdf_buf, summary, display_ticker
 
 # ─────────────────────────────────────────────────────────────
@@ -4922,20 +3936,17 @@ def _qr_build_chart_buf(sym, label, df, candle, fibs, method, abd):
     ax2.set_xlim(-1, n + label_margin)
 
     # ── Title ──
-    method_lbl = t('qr_chart_title_strict', lang) if method == 1 else t('qr_chart_title_normal', lang)
-    abd_tag    = t('qr_chart_abc', lang) if abd else ''
-    title_raw  = f'{sym} — {label} | {"القوة الرقمية الثلاثية" if lang == "ar" else "Triple Digital Power"} | {method_lbl}{abd_tag}'
+    method_lbl = 'متشدد' if method == 1 else 'عادي'
+    abd_tag    = ' | ABC' if abd else ''
+    title_raw  = f'{sym} — {label} | القوة الرقمية الثلاثية | {method_lbl}{abd_tag}'
     ax1.set_title(
-        _qr_ar(title_raw) if lang == 'ar' else title_raw,
+        _qr_ar(title_raw),
         fontsize=12, color='#1a1a2e', pad=6,
-        fontproperties=MPL_FONT_PROP,
+        fontproperties=MPL_FONT_PROP
     )
-    #ax1.set_ylabel(_qr_ar('السعر'), fontsize=9, fontproperties=MPL_FONT_PROP)
-    #ax2.set_ylabel(_qr_ar('الحجم'), fontsize=8, fontproperties=MPL_FONT_PROP)
-    price_lbl  = t('qr_price_label',  lang)
-    volume_lbl = t('qr_volume_label', lang)
-    ax1.set_ylabel(_qr_ar(price_lbl)  if lang == 'ar' else price_lbl,  fontsize=9, fontproperties=MPL_FONT_PROP)
-    ax2.set_ylabel(_qr_ar(volume_lbl) if lang == 'ar' else volume_lbl, fontsize=8, fontproperties=MPL_FONT_PROP)
+    ax1.set_ylabel(_qr_ar('السعر'), fontsize=9, fontproperties=MPL_FONT_PROP)
+    ax2.set_ylabel(_qr_ar('الحجم'), fontsize=8, fontproperties=MPL_FONT_PROP)
+
     for spine in ax1.spines.values():
         spine.set_edgecolor('#DDDDDD')
     for spine in ax2.spines.values():
@@ -5000,82 +4011,100 @@ def _qr_build_summary_panel(img_w, results, sym, stock_name, tf_dataframes=None)
     lines = []  # (text, color, fontsize, weight)
 
     lines.append((
-        t('panel_title', lang, name=stock_name, sym=sym),
+        f'بسم الله — تحليل القوة الرقمية الثلاثية لـ {stock_name} ({sym})',
         '#1a1a2e', 15, 'bold'
     ))
 
+    # ── Determine overall sentiment from states ──
     all_states = list(tf_states.values())
     if all(s == 'above' for s in all_states) and all_states:
-        headline       = t('panel_all_above',  lang)
+        headline = 'السهم إيجابي — أغلق فوق جميع المستويات'
         headline_color = '#00C853'
     elif any(s == 'above' for s in all_states):
-        headline       = t('panel_some_above', lang)
+        headline = 'السهم يحاول التعافي — إيجابي على بعض الفواصل'
         headline_color = '#B8860B'
     elif any(s == 'broke_back' for s in all_states):
-        headline       = t('panel_broke_back', lang)
+        headline = 'السهم اخترق بعض المستويات لكنه تراجع — بحاجة لتأكيد'
         headline_color = '#FF6D00'
     else:
-        headline       = t('panel_all_below',  lang)
+        headline = 'السهم في مناطق قيعان لكن للآن لم يفتح الموجة'
         headline_color = '#555555'
 
     lines.append((headline, headline_color, 12, 'normal'))
 
+    # ── Per-timeframe status lines ──
     tf_config = [
-        ('monthly', m, '#CC2200'),
-        ('weekly',  w, '#B8860B'),
-        ('daily',   d, '#1a7a5e'),
+        ('monthly', m, 'الفاصل الشهري',   '#CC2200'),
+        ('weekly',  w, 'الفاصل الأسبوعي', '#B8860B'),
+        ('daily',   d, 'الفاصل اليومي',   '#1a7a5e'),
     ]
 
-    for tf_key, candle, color in tf_config:
+    for tf_key, candle, tf_label, color in tf_config:
         if not candle:
             continue
         state = tf_states.get(tf_key, 'below')
         h_val = candle['high']
-        state_key = f'panel_{tf_key}_{state if state != "broke_back" else "broke"}'
-        status_text = t(state_key, lang, h=h_val)
-        line_color  = '#00C853' if state == 'above' else ('#FF6D00' if state == 'broke_back' else color)
+
+        if state == 'above':
+            status_text = f'{tf_label} إيجابي فوق {h_val}'
+            line_color  = '#00C853'
+        elif state == 'broke_back':
+            status_text = f'{tf_label} — اخترق {h_val} لكن تراجع، يجب العودة والإغلاق فوق {h_val}'
+            line_color  = '#FF6D00'
+        else:  # 'below'
+            status_text = f'{tf_label} — الإغلاق فوق: {h_val}'
+            line_color  = color
+
         lines.append((status_text, line_color, 12, 'normal'))
 
     # ── Smart summary sentence ──
     parts = []
 
+    # Daily
     d_state = tf_states.get('daily')
     if d:
-        key = ('panel_part_daily_above'  if d_state == 'above'
-               else 'panel_part_daily_broke' if d_state == 'broke_back'
-               else 'panel_part_daily_below')
-        parts.append(t(key, lang, h=d['high']))
+        if d_state == 'above':
+            parts.append(f'الفاصل اليومي ايجابي فوق {d["high"]}')
+        elif d_state == 'broke_back':
+            parts.append(f'لبدء ردة الفعل يجب العودة والإغلاق فوق {d["high"]}')
+        else:
+            parts.append(f'لبدء ردة الفعل يحتاج الإغلاق فوق {d["high"]}')
 
+    # Weekly
     w_state = tf_states.get('weekly')
     if w:
-        key = ('panel_part_weekly_above'  if w_state == 'above'
-               else 'panel_part_weekly_broke' if w_state == 'broke_back'
-               else 'panel_part_weekly_below')
-        parts.append(t(key, lang, h=w['high']))
+        if w_state == 'above':
+            parts.append(f'الفاصل الاسبوعي ايجابي فوق {w["high"]}')
+        elif w_state == 'broke_back':
+            parts.append(f'للإيجابية يجب العودة والإغلاق فوق {w["high"]}')
+        else:
+            parts.append(f'للإيجابية يحتاج العودة فوق {w["high"]}')
 
+    # Monthly
     m_state = tf_states.get('monthly')
     if m:
-        key = ('panel_part_monthly_above'  if m_state == 'above'
-               else 'panel_part_monthly_broke' if m_state == 'broke_back'
-               else 'panel_part_monthly_below')
-        parts.append(t(key, lang, h=m['high']))
+        if m_state == 'above':
+            parts.append(f'الفاصل الشهري ايجابي فوق {m["high"]}')
+        elif m_state == 'broke_back':
+            parts.append(f'لفتح الموجة يجب العودة والإغلاق الشهري فوق {m["high"]}')
+        else:
+            parts.append(f'لفتح الموجة يحتاج الإغلاق الشهري فوق {m["high"]}')
 
     if parts:
-        joined = (' و'.join(parts) if lang == 'ar' else ' and '.join(parts))
+        # Choose prefix based on overall state
         if all(s == 'above' for s in all_states) and all_states:
-            summary_txt = t('panel_summary_positive',  lang, parts=joined)
+            summary_txt = 'الزبدة: السهم إيجابي، ' + ' و'.join(parts) + '.'
         elif any(s == 'above' for s in all_states):
-            summary_txt = t('panel_summary_improving', lang, parts=joined)
+            summary_txt = 'الزبدة: السهم يتحسن، ' + ' و'.join(parts) + '.'
         else:
-            summary_txt = t('panel_summary_pressure',  lang, parts=joined)
+            summary_txt = 'الزبدة: السهم لا زال تحت الضغط، ' + ' و'.join(parts) + '.'
         lines.append((summary_txt, '#CC2200', 12, 'bold'))
 
-    report_date = datetime.now().strftime('%Y-%m-%d')
     lines.append((
-        t('panel_disclaimer', lang, date=report_date),
+        f'القراءة على مدرسة القوة الرقمية الثلاثية — ليست دعوة للبيع والشراء | {report_date}',
         '#999999', 10, 'normal'
     ))
-#########################
+
     # ── Dynamic figure height ──
     n_lines = len(lines)
     fig_h_in = max(2.5, n_lines * 0.42 + 0.6)
@@ -5098,20 +4127,20 @@ def _qr_build_summary_panel(img_w, results, sym, stock_name, tf_dataframes=None)
     fp_bold    = MPL_FONT_PROP_BOLD
 
     total = n_lines
-    # if lang == 'ar': use ar(txt) else use txt directly
     for i, (txt, color, fs, weight) in enumerate(lines):
         y_pos = 1.0 - (i + 0.7) / total
-        fp    = fp_bold if (weight == 'bold' and fp_bold) else (fp_regular or None)
-        display_txt = ar(txt) if lang == 'ar' else txt
+        fp = fp_bold if (weight == 'bold' and fp_bold) else (fp_regular or None)
         kwargs = dict(
-            transform=ax.transAxes, fontsize=fs, color=color,
-            ha='right' if lang == 'ar' else 'left',
-            va='center', wrap=False,
+            transform=ax.transAxes,
+            fontsize=fs,
+            color=color,
+            ha='right',
+            va='center',
+            wrap=False,
         )
         if fp:
             kwargs['fontproperties'] = fp
-        x_pos = 0.97 if lang == 'ar' else 0.03
-        ax.text(x_pos, y_pos, display_txt, **kwargs)
+        ax.text(0.97, y_pos, ar(txt), **kwargs)
 
     plt.tight_layout(pad=0.2)
 
@@ -5130,15 +4159,15 @@ def _qr_build_summary_panel(img_w, results, sym, stock_name, tf_dataframes=None)
 
     return panel_img
 
-def _qr_build_combined_image(chart_bufs, results, sym, stock_name, tf_dataframes=None, lang='ar'):
+def _qr_build_combined_image(chart_bufs, results, sym, stock_name, tf_dataframes=None):
     images = []
     for buf in chart_bufs:
         buf.seek(0)
         images.append(PILImage.open(buf).copy())
     if not images:
         return None
-    img_w   = images[0].width
-    panel   = _qr_build_summary_panel(img_w, results, sym, stock_name, tf_dataframes, lang=lang)
+    img_w    = images[0].width
+    panel    = _qr_build_summary_panel(img_w, results, sym, stock_name, tf_dataframes)
     sep_h    = 4
     sep_cls  = ['#D50000', '#B8860B', '#1a7a5e']
     total_h  = sum(img.height for img in images) + sep_h * len(images) + panel.height + sep_h
@@ -5157,29 +4186,19 @@ def _qr_build_combined_image(chart_bufs, results, sym, stock_name, tf_dataframes
     out.seek(0)
     return out
 
-def _qr_analyze_sync(symbol_raw, method=1, lang='ar'):
+def _qr_analyze_sync(symbol_raw, method=1):
     if not QR_AVAILABLE:
-        raise ValueError("❌ مكتبات tvDatafeed أو Pillow غير مثبتة على الخادم." if lang == 'ar'
-                         else "❌ tvDatafeed or Pillow libraries are not installed.")
+        raise ValueError("❌ مكتبات tvDatafeed أو Pillow غير مثبتة على الخادم.")
     ticker = find_ticker(symbol_raw)
     if ticker is None:
-        msg = f"❌ لم يتم التعرف على الرمز: {symbol_raw}" if lang == 'ar' else f"❌ Symbol not recognised: {symbol_raw}"
-        raise ValueError(msg)
-
+        raise ValueError(f"❌ لم يتم التعرف على الرمز: {symbol_raw}")
     tv_sym     = ticker.replace('.SR', '').lstrip('^')
     stock_name = get_name(ticker)
     exchange   = _QR_EXCHANGE_DEFAULT
     tv         = TvDatafeed()
     results       = {}
     chart_bufs    = []
-    tf_dataframes = {}
-
-    # Use translated timeframe labels
-    tf_label_map = {
-        'monthly': t('qr_tf_monthly', lang),
-        'weekly':  t('qr_tf_weekly',  lang),
-        'daily':   t('qr_tf_daily',   lang),
-    }
+    tf_dataframes = {}  # NEW: store DataFrames for price comparison
 
     for tf in ['monthly', 'weekly', 'daily']:
         cfg    = _QR_TIMEFRAMES[tf]
@@ -5189,64 +4208,74 @@ def _qr_analyze_sync(symbol_raw, method=1, lang='ar'):
         candle = _qr_find_bearish_current(df) if method == 1 else _qr_find_bearish_body75(df)
         if candle is None:
             continue
-        fibs              = _qr_fib_targets(candle)
-        results[tf]       = candle
-        tf_dataframes[tf] = df
-        abd               = _qr_find_abd(df, candle['idx'], fibs[400], method)
-        chart_bufs.append(
-            _qr_build_chart_buf(
-                tv_sym, tf_label_map[tf], df, candle, fibs, method, abd, lang=lang
-            )
-        )
+        fibs             = _qr_fib_targets(candle)
+        results[tf]      = candle
+        tf_dataframes[tf] = df   # NEW: keep the df for summary comparison
+        abd              = _qr_find_abd(df, candle['idx'], fibs[400], method)
+        chart_bufs.append(_qr_build_chart_buf(tv_sym, cfg['label'], df, candle, fibs, method, abd))
 
     if not results:
-        msg = (f"❌ لم يُعثر على شمعة بيعية لـ {stock_name} في أي إطار زمني."
-               if lang == 'ar'
-               else f"❌ No bearish candle found for {stock_name} on any timeframe.")
-        raise ValueError(msg)
+        raise ValueError(f"❌ لم يُعثر على شمعة بيعية لـ {stock_name} في أي إطار زمني.")
 
     combined_buf = _qr_build_combined_image(
-        chart_bufs, results, tv_sym, stock_name, tf_dataframes, lang=lang
+        chart_bufs, results, tv_sym, stock_name, tf_dataframes
     )
     if combined_buf is None:
-        raise ValueError("❌ فشل إنشاء الصورة المجمّعة." if lang == 'ar'
-                         else "❌ Failed to create combined image.")
+        raise ValueError("❌ فشل إنشاء الصورة المجمّعة.")
 
-    m = results.get('monthly')
-    w = results.get('weekly')
-    d = results.get('daily')
+    m = results.get('monthly'); w = results.get('weekly'); d = results.get('daily')
 
-    # ── Build text summary in correct language ──
-    lines = [t('qr_analysis_title', lang, name=stock_name)]
+    # ── Smart text summary (same logic as the panel) ──
+    lines = [f"📊 *تحليل القوة الرقمية الثلاثية — {stock_name}*\n"]
 
     tf_states = {}
     for tf_key, candle in [('monthly', m), ('weekly', w), ('daily', d)]:
         if candle and tf_key in tf_dataframes and tf_dataframes[tf_key] is not None:
-            tf_states[tf_key] = _qr_classify_price_vs_level(tf_dataframes[tf_key], candle)
+            tf_states[tf_key] = _qr_classify_price_vs_level(
+                tf_dataframes[tf_key], candle
+            )
 
+    # Monthly text summary
     if m:
-        state = tf_states.get('monthly', 'below')
-        key   = f'qr_monthly_{state}'
-        lines.append(t(key, lang, h=m['high']))
+        ms = tf_states.get('monthly', 'below')
+        if ms == 'above':
+            lines.append(f"📅 الفاصل الشهري: إيجابي فوق *{m['high']}*")
+        elif ms == 'broke_back':
+            lines.append(f"📅 الفاصل الشهري: اخترق *{m['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+        else:
+            lines.append(f"📅 الفاصل الشهري: الإغلاق فوق *{m['high']}*")
 
+    # Weekly text summary
     if w:
-        state = tf_states.get('weekly', 'below')
-        key   = f'qr_weekly_{state}'
-        lines.append(t(key, lang, h=w['high']))
+        ws = tf_states.get('weekly', 'below')
+        if ws == 'above':
+            lines.append(f"📆 الفاصل الأسبوعي: إيجابي فوق *{w['high']}*")
+        elif ws == 'broke_back':
+            lines.append(f"📆 الفاصل الأسبوعي: اخترق *{w['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+        else:
+            lines.append(f"📆 الفاصل الأسبوعي: الإغلاق فوق *{w['high']}*")
 
+    # Daily text summary
     if d:
-        state = tf_states.get('daily', 'below')
-        key   = f'qr_daily_{state}'
-        lines.append(t(key, lang, h=d['high']))
+        ds = tf_states.get('daily', 'below')
+        if ds == 'above':
+            lines.append(f"🗓 الفاصل اليومي: إيجابي فوق *{d['high']}*")
+        elif ds == 'broke_back':
+            lines.append(f"🗓 الفاصل اليومي: اخترق *{d['high']}* لكن تراجع — يجب العودة والإغلاق فوقه")
+        else:
+            lines.append(f"🗓 الفاصل اليومي: الإغلاق فوق *{d['high']}*")
 
-    lines.append(t('qr_disclaimer', lang))
+    lines.append("\n_هذه القراءة على مدرسة القوة الرقمية الثلاثية — ليست دعوة للبيع ولا الشراء_")
     summary = "\n".join(lines)
     return combined_buf, summary, tv_sym
 
+        
 ##########################################################################
 # ─────────────────────────────────────────────────────────────
+# 12. KEYBOARD BUILDERS
 # TF_MAP — now stores both AR and EN labels
 # ─────────────────────────────────────────────────────────────
+def build_main_keyboard():
 TF_MAP = {
     '30m': {'ar': '30 دقيقة', 'en': '30 Min',   'interval': '30m',  'period': '60d', 'resample': None},
     '1h':  {'ar': '1 ساعة',   'en': '1 Hour',   'interval': '60m',  'period': '60d', 'resample': None},
@@ -5266,14 +4295,22 @@ def tf_label(tf_key: str, lang: str) -> str:
 
 def build_main_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📈 موجات الولفي",               callback_data="bot_wolfe")],
+        [InlineKeyboardButton("📊 المحلل الرقمي",              callback_data="bot_analyzer")],
+        [InlineKeyboardButton("🔢 القوة الرقمية الثلاثية",    callback_data="bot_qr")],
         [InlineKeyboardButton(t('btn_wolfe',    lang), callback_data="bot_wolfe")],
         [InlineKeyboardButton(t('btn_analyzer', lang), callback_data="bot_analyzer")],
         [InlineKeyboardButton(t('btn_qr',       lang), callback_data="bot_qr")],
         [InlineKeyboardButton(t('btn_language', lang), callback_data="bot_language")],
     ])
 
+def build_tf_keyboard():
 def build_tf_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton("30 دقيقة", callback_data="scan_30m"), InlineKeyboardButton("1 ساعة",  callback_data="scan_1h")],
+        [InlineKeyboardButton("2 ساعة",   callback_data="scan_2h"),  InlineKeyboardButton("4 ساعات", callback_data="scan_4h")],
+        [InlineKeyboardButton("يومي",      callback_data="scan_1d"),  InlineKeyboardButton("أسبوعي",  callback_data="scan_1w")],
+        [InlineKeyboardButton("🔙 رجوع للقائمة الرئيسية", callback_data="back_to_main")],
         [
             InlineKeyboardButton(TF_MAP['30m'][lang], callback_data="scan_30m"),
             InlineKeyboardButton(TF_MAP['1h'][lang],  callback_data="scan_1h"),
@@ -5289,8 +4326,13 @@ def build_tf_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
         [InlineKeyboardButton(t('btn_back_main', lang), callback_data="back_to_main")],
     ])
 
+def build_filter_keyboard(tf_key):
 def build_filter_keyboard(tf_key: str, lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📈 صاعد فقط", callback_data=f"filter_{tf_key}_bullish"),
+         InlineKeyboardButton("📉 هابط فقط", callback_data=f"filter_{tf_key}_bearish")],
+        [InlineKeyboardButton("📊 الكل",     callback_data=f"filter_{tf_key}_both")],
+        [InlineKeyboardButton("🔙 رجوع",     callback_data="back_to_wolfe")],
         [
             InlineKeyboardButton(t('btn_bullish', lang), callback_data=f"filter_{tf_key}_bullish"),
             InlineKeyboardButton(t('btn_bearish', lang), callback_data=f"filter_{tf_key}_bearish"),
@@ -5299,24 +4341,61 @@ def build_filter_keyboard(tf_key: str, lang: str = 'ar') -> InlineKeyboardMarkup
         [InlineKeyboardButton(t('btn_back', lang), callback_data="back_to_wolfe")],
     ])
 
+def build_after_wolfe_keyboard():
 def build_after_wolfe_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔄 فحص جديد",       callback_data="bot_wolfe")],
+        [InlineKeyboardButton("🏠 القائمة الرئيسية", callback_data="back_to_main")],
         [InlineKeyboardButton(t('btn_new_scan',   lang), callback_data="bot_wolfe")],
         [InlineKeyboardButton(t('btn_main_menu',  lang), callback_data="back_to_main")],
     ])
 
+def build_back_main_keyboard():
 def build_back_main_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔙 رجوع للقائمة الرئيسية", callback_data="back_to_main")],
         [InlineKeyboardButton(t('btn_back_main', lang), callback_data="back_to_main")],
     ])
 
+def build_qr_method_keyboard():
 def build_qr_method_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
+        [InlineKeyboardButton("1️⃣ عادي",       callback_data="qr_method_2")],
+        [InlineKeyboardButton("2️⃣ متشدد",  callback_data="qr_method_1")],
+        [InlineKeyboardButton("🔙 رجوع للقائمة الرئيسية",      callback_data="back_to_main")],
         [InlineKeyboardButton(t('btn_method_normal', lang), callback_data="qr_method_2")],
         [InlineKeyboardButton(t('btn_method_strict', lang), callback_data="qr_method_1")],
         [InlineKeyboardButton(t('btn_back_main',     lang), callback_data="back_to_main")],
     ])
 
+# ─────────────────────────────────────────────────────────────
+# 13. MESSAGES
+# ─────────────────────────────────────────────────────────────
+MAIN_MENU_MSG = (
+    "🤖 *مرحباً بك في البوت المتكامل*\n\n"
+    "اختر الخدمة التي تريدها:\n\n"
+    "📈 * موجات الولفي* — فحص السوق السعودي\n"
+    "📊 * المحلل الرقمي* — تقرير PDF شامل للسهم\n"
+    "🔢 * القوة الرقمية الثلاثية* — تحليل الفواصل الشهري/الأسبوعي/اليومي"
+)
+
+WOLFE_WELCOME_MSG = (
+    "🎯 *فاحص موجات الولفي ويف — السوق السعودي*\n\n"
+    "اختر الفاصل الزمني للفحص:\n\n"
+    "⚠️ تنبيه: هذا بحث عن موجات الولفي ويف فقط، "
+    "لا يجب الاعتماد عليه وقد يكون خطأ. "
+    "يجب متابعة الحركة السعرية."
+)
+
+ANALYZER_MSG = (
+    "📊 *بوت المحلل الرقمي*\n\n"
+    "أرسل *رقم الشركة* وسيتم إنشاء تقرير PDF شامل يشمل:\n"
+    "• المؤشرات الفنية والرسوم البيانية\n"
+    "• الأداء والمخاطر\n"
+    "• الإيشيموكو ونماذج الشموع\n"
+    "• مراجعة فنية شاملة\n\n"
+    "_مثال: أرسل_ `2222` _للحصول على تقرير أرامكو_"
+)
 def build_language_keyboard() -> InlineKeyboardMarkup:
     """Language selection keyboard — always shows both languages."""
     return InlineKeyboardMarkup([
@@ -5327,12 +4406,23 @@ def build_language_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("🔙 Back / رجوع", callback_data="back_to_main")],
     ])
 
+QR_WELCOME_MSG = (
+    "🔢 *محلل القوة الرقمية الثلاثية*\n\n"
+    "يحلل السهم على ثلاثة إطارات زمنية:\n"
+    "📅 شهري | 📆 أسبوعي | 🗓 يومي\n\n"
+    "اختر طريقة تحديد الشمعة البيعية:"
+)
 def build_qr_followup_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(t('btn_qr_another', lang), callback_data="bot_qr")],
         [InlineKeyboardButton(t('btn_main_menu',  lang), callback_data="back_to_main")],
     ])
 
+QR_TICKER_MSG = (
+    "✅ تم اختيار الطريقة.\n\n"
+    "أرسل الآن *رقم السهم أو اسمه* للتحليل:\n"
+    "_مثال: `2222` أو `أرامكو`_"
+)
 def build_analyzer_followup_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(t('btn_analyze_another', lang), callback_data="bot_analyzer")],
@@ -5340,9 +4430,24 @@ def build_analyzer_followup_keyboard(lang: str = 'ar') -> InlineKeyboardMarkup:
     ])
 
 # ─────────────────────────────────────────────────────────────
+# 14. LANDING HTML
 # 15. HANDLERS (language-aware)
 # ─────────────────────────────────────────────────────────────
+LANDING_HTML = """<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head><meta charset="UTF-8">
+<title>بوت موجات الولفي ويف + المحلل الرقمي + القوة الرقمية الثلاثية</title>
+</head>
+<body style="font-family:Arial;text-align:center;padding:40px;background:#f0f2f5">
+<h2>🤖 البوت المتكامل</h2>
+<p>📈 موجات الولفي | 📊 المحلل الرقمي | 🔢 القوة الرقمية الثلاثية</p>
+<p><a href="https://t.me/YourBDSFFtUsername">ابدأ المحادثة على تيليغرام</a></p>
+</body>
+</html>"""
 
+# ─────────────────────────────────────────────────────────────
+# 15. HANDLERS
+# ─────────────────────────────────────────────────────────────
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Preserve language across /start calls
     lang = get_lang(context)
@@ -5353,6 +4458,8 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     lang = lang_saved
 
     await update.message.reply_text(
+        MAIN_MENU_MSG, parse_mode="Markdown",
+        reply_markup=build_main_keyboard(),
         t('main_menu_msg', lang),
         parse_mode="Markdown",
         reply_markup=build_main_keyboard(lang),
@@ -5402,6 +4509,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data['lang'] = lang_saved
         lang = lang_saved
         await query.edit_message_text(
+            MAIN_MENU_MSG, parse_mode="Markdown",
+            reply_markup=build_main_keyboard(),
             t('main_menu_msg', lang),
             parse_mode="Markdown",
             reply_markup=build_main_keyboard(lang),
@@ -5415,6 +4524,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data['lang'] = lang_saved
         lang = lang_saved
         await query.edit_message_text(
+            WOLFE_WELCOME_MSG, parse_mode="Markdown",
+            reply_markup=build_tf_keyboard(),
             t('wolfe_welcome', lang),
             parse_mode="Markdown",
             reply_markup=build_tf_keyboard(lang),
@@ -5429,6 +4540,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         lang = lang_saved
         context.user_data['waiting_ticker'] = 'analyzer'
         await query.edit_message_text(
+            ANALYZER_MSG, parse_mode="Markdown",
+            reply_markup=build_back_main_keyboard(),
             t('analyzer_msg', lang),
             parse_mode="Markdown",
             reply_markup=build_back_main_keyboard(lang),
@@ -5442,6 +4555,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data['lang'] = lang_saved
         lang = lang_saved
         await query.edit_message_text(
+            QR_WELCOME_MSG, parse_mode="Markdown",
+            reply_markup=build_qr_method_keyboard(),
             t('qr_welcome', lang),
             parse_mode="Markdown",
             reply_markup=build_qr_method_keyboard(lang),
@@ -5451,8 +4566,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data in ("qr_method_1", "qr_method_2"):
         method = 1 if data == "qr_method_1" else 2
         context.user_data['waiting_ticker'] = 'qr'
+        context.user_data['qr_method']      = method
         context.user_data['qr_method'] = method
         await query.edit_message_text(
+            QR_TICKER_MSG, parse_mode="Markdown",
+            reply_markup=build_back_main_keyboard(),
             t('qr_ticker_msg', lang),
             parse_mode="Markdown",
             reply_markup=build_back_main_keyboard(lang),
@@ -5461,6 +4579,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if data == "back_to_wolfe":
         await query.edit_message_text(
+            WOLFE_WELCOME_MSG, parse_mode="Markdown",
+            reply_markup=build_tf_keyboard(),
             t('wolfe_welcome', lang),
             parse_mode="Markdown",
             reply_markup=build_tf_keyboard(lang),
@@ -5471,6 +4591,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("scan_"):
         tf_key = data[5:]
         if tf_key not in TF_MAP:
+            await query.edit_message_text("فاصل زمني غير معروف.", reply_markup=build_back_main_keyboard())
             await query.edit_message_text(
                 t('unknown_tf', lang),
                 reply_markup=build_back_main_keyboard(lang),
@@ -5478,9 +4599,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         lbl = tf_label(tf_key, lang)
         await query.edit_message_text(
+            f"⏱ الفاصل: *{TF_MAP[tf_key][0]}*\n\nاختر الفلتر:",
             f"⏱ {'الفاصل' if lang == 'ar' else 'Timeframe'}: *{lbl}*\n\n"
             f"{'اختر الفلتر' if lang == 'ar' else 'Choose filter'}:",
             parse_mode="Markdown",
+            reply_markup=build_filter_keyboard(tf_key),
             reply_markup=build_filter_keyboard(tf_key, lang),
         )
         return
@@ -5489,6 +4612,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if data.startswith("filter_"):
         parts = data.split("_", 2)
         if len(parts) != 3:
+            await query.edit_message_text("بيانات غير صالحة.", reply_markup=build_back_main_keyboard())
             await query.edit_message_text(
                 t('invalid_data', lang),
                 reply_markup=build_back_main_keyboard(lang),
@@ -5496,11 +4620,14 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
         _, tf_key, direction = parts
         if tf_key not in TF_MAP:
+            await query.edit_message_text("فاصل زمني غير معروف.", reply_markup=build_back_main_keyboard())
             await query.edit_message_text(
                 t('unknown_tf', lang),
                 reply_markup=build_back_main_keyboard(lang),
             )
             return
+        tf_label, interval, period, resample_rule = TF_MAP[tf_key]
+        chat_id = query.message.chat_id
 
         tf_cfg      = TF_MAP[tf_key]
         lbl         = tf_label(tf_key, lang)
@@ -5510,15 +4637,20 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         chat_id     = query.message.chat_id
 
         await query.edit_message_text(
+            f"⏳ جاري فحص *{len(TADAWUL_TICKERS)}* سهم...\n"
+            f"الفاصل: *{tf_label}*\n\nيرجى الانتظار ⏳",
             t('scanning', lang, count=len(TADAWUL_TICKERS), tf=lbl),
             parse_mode="Markdown",
         )
 
         loop = asyncio.get_event_loop()
         results, ohlc_data = await loop.run_in_executor(
+            _executor, scan_tickers, TADAWUL_TICKERS, period, interval, resample_rule
             _executor, scan_tickers,
             TADAWUL_TICKERS, period, interval, resample_rule,
         )
+        bullish_list = []; bearish_list = []
+        is_intraday = interval not in ('1d', '1wk')
 
         bullish_list = []
         bearish_list = []
@@ -5528,6 +4660,12 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             for r in patterns:
                 pct  = ((r['target_price'] - r['entry_price']) / r['entry_price']) * 100
                 item = {
+                    'ticker': tk, 'name': get_name(tk),
+                    'last_close': r['last_close'], 'entry': round(r['entry_price'], 2),
+                    'target': r['target_price'], 'pct': round(pct, 1),
+                    'p5_date': (r['points'][5]['date'].strftime('%Y-%m-%d %H:%M') if is_intraday
+                                else r['points'][5]['date'].strftime('%Y-%m-%d')),
+                    '_r': r, '_df': ohlc_data[tk],
                     'ticker':     tk,
                     'name':       get_name(tk),
                     'last_close': r['last_close'],
@@ -5542,6 +4680,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     '_r':  r,
                     '_df': ohlc_data[tk],
                 }
+                if r['direction'] == 'Bullish': bullish_list.append(item)
+                else:                           bearish_list.append(item)
                 if r['direction'] == 'Bullish':
                     bullish_list.append(item)
                 else:
@@ -5552,6 +4692,11 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         show_bull = direction in ('bullish', 'both')
         show_bear = direction in ('bearish', 'both')
+        summary  = f"✅ *اكتمل الفحص — {tf_label}*\n\n"
+        if show_bull: summary += f"📈 ولفي صاعد: *{len(bullish_list)}*\n"
+        if show_bear: summary += f"📉 ولفي هابط: *{len(bearish_list)}*\n"
+        if not bullish_list and not bearish_list: summary += "\nلا توجد نتائج لهذا الفلتر."
+        await context.bot.send_message(chat_id=chat_id, text=summary, parse_mode="Markdown")
 
         summary = t('scan_complete', lang, tf=lbl)
         if show_bull:
@@ -5566,6 +4711,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
         if show_bull and bullish_list:
+            await context.bot.send_message(chat_id=chat_id, text="📈 *— نتائج الولفي الصاعد —*", parse_mode="Markdown")
             await context.bot.send_message(
                 chat_id=chat_id,
                 text=t('bullish_header', lang),
@@ -5573,10 +4719,18 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             for item in bullish_list:
                 try:
-                    buf = plot_wolfe_chart(item['ticker'], item['_df'], item['_r'], lbl, lang)  # ← add lang
+                    buf = plot_wolfe_chart(item['ticker'], item['_df'], item['_r'], tf_label)
+                    buf = plot_wolfe_chart(
+                        item['ticker'], item['_df'], item['_r'], lbl
+                    )
                     await context.bot.send_photo(chat_id=chat_id, photo=buf)
                 except Exception as e:
                     logger.error(f"Chart error {item['ticker']}: {e}")
+                msg = (f"رمز السهم: *{item['ticker'].split('.')[0]}*\nالاسم : `{item['name']}`\n"
+                       f"الفاصل : `{tf_label}`\nآخر إغلاق : `{item['last_close']}`\n"
+                       f"قاع (5) : `{item['entry']}`\nخط (1←4) : `{item['target']}`\n"
+                       f"النسبة : `{item['pct']:+.1f}%`\nتاريخ (5) : `{item['p5_date']}`")
+                await context.bot.send_message(chat_id=chat_id, text=msg, parse_mode="Markdown")
                 msg = t('wolfe_card_bullish', lang,
                         code=item['ticker'].split('.')[0],
                         name=item['name'], tf=lbl,
@@ -5588,6 +4742,7 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
 
         if show_bear and bearish_list:
+            await context.bot.send_message(chat_id=chat_id, text="📉 *— نتائج الولفي الهابط —*", parse_mode="Markdown")
             await context.bot.send_message(
                 chat_id=chat_id,
                 text=t('bearish_header', lang),
@@ -5595,10 +4750,18 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             for item in bearish_list:
                 try:
-                    buf = plot_wolfe_chart(item['ticker'], item['_df'], item['_r'], lbl, lang)  # ← add lang
+                    buf = plot_wolfe_chart(item['ticker'], item['_df'], item['_r'], tf_label)
+                    buf = plot_wolfe_chart(
+                        item['ticker'], item['_df'], item['_r'], lbl
+                    )
                     await context.bot.send_photo(chat_id=chat_id, photo=buf)
                 except Exception as e:
                     logger.error(f"Chart error {item['ticker']}: {e}")
+                msg = (f"رمز السهم: *{item['ticker'].split('.')[0]}*\nالاسم : `{item['name']}`\n"
+                       f"الفاصل : `{tf_label}`\nآخر إغلاق : `{item['last_close']}`\n"
+                       f"قمة (5) : `{item['entry']}`\nخط (1←4) : `{item['target']}`\n"
+                       f"النسبة : `{item['pct']:+.1f}%`\nتاريخ (5) : `{item['p5_date']}`")
+                await context.bot.send_message(chat_id=chat_id, text=msg, parse_mode="Markdown")
                 msg = t('wolfe_card_bearish', lang,
                         code=item['ticker'].split('.')[0],
                         name=item['name'], tf=lbl,
@@ -5610,6 +4773,8 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
 
         await context.bot.send_message(
+            chat_id=chat_id, text="🔄 *انتهى الفحص*", parse_mode="Markdown",
+            reply_markup=build_after_wolfe_keyboard(),
             chat_id=chat_id,
             text=t('scan_done', lang),
             parse_mode="Markdown",
@@ -5631,28 +4796,31 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if mode == 'qr':
         method   = context.user_data.get('qr_method', 1)
         proc_msg = await update.message.reply_text(
+            f"⏳ جاري تحليل القوة الرقمية الثلاثية لـ *{ticker_input}*...\n"
+            "يرجى الانتظار 🔄",
             t('processing_qr', lang, ticker=ticker_input),
             parse_mode="Markdown",
         )
         try:
             loop = asyncio.get_event_loop()
-            # In text_handler, QR section:
             combined_buf, summary, display_sym = await loop.run_in_executor(
-                _executor, _qr_analyze_sync, ticker_input, method, lang   # ← add lang
+                _executor, _qr_analyze_sync, ticker_input, method
             )
-
             # Preserve lang after clear
             lang_saved = context.user_data.get('lang', 'ar')
             context.user_data.clear()
             context.user_data['lang'] = lang_saved
 
             await context.bot.edit_message_text(
+                chat_id=chat_id, message_id=proc_msg.message_id,
+                text=f"✅ *اكتمل التحليل — {display_sym}*", parse_mode="Markdown",
                 chat_id=chat_id,
                 message_id=proc_msg.message_id,
                 text=t('analysis_complete', lang, ticker=display_sym),
                 parse_mode="Markdown",
             )
             await context.bot.send_photo(
+                chat_id=chat_id, photo=combined_buf, caption=summary, parse_mode="Markdown",
                 chat_id=chat_id,
                 photo=combined_buf,
                 caption=summary,
@@ -5660,17 +4828,25 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             await context.bot.send_message(
                 chat_id=chat_id,
+                text="هل تريد تحليل سهم آخر أو العودة للقائمة؟",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🔢 تحليل سهم آخر", callback_data="bot_qr")],
+                    [InlineKeyboardButton("🏠 القائمة الرئيسية", callback_data="back_to_main")],
+                ]),
                 text=t('qr_followup', lang),
                 reply_markup=build_qr_followup_keyboard(lang),
             )
         except ValueError as e:
             await context.bot.edit_message_text(
+                chat_id=chat_id, message_id=proc_msg.message_id, text=str(e)
                 chat_id=chat_id,
                 message_id=proc_msg.message_id,
                 text=str(e),
             )
             context.user_data['waiting_ticker'] = 'qr'
             await context.bot.send_message(
+                chat_id=chat_id, text="أعد إدخال رمز السهم أو اضغط رجوع:",
+                reply_markup=build_back_main_keyboard(),
                 chat_id=chat_id,
                 text=t('retry_qr', lang),
                 reply_markup=build_back_main_keyboard(lang),
@@ -5678,6 +4854,8 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             logger.error(f"QR error: {e}", exc_info=True)
             await context.bot.edit_message_text(
+                chat_id=chat_id, message_id=proc_msg.message_id,
+                text=f"❌ حدث خطأ:\n`{str(e)[:200]}`", parse_mode="Markdown",
                 chat_id=chat_id,
                 message_id=proc_msg.message_id,
                 text=t('error_generic', lang, err=str(e)[:200]),
@@ -5685,6 +4863,8 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             context.user_data['waiting_ticker'] = 'qr'
             await context.bot.send_message(
+                chat_id=chat_id, text="أعد المحاولة أو اضغط رجوع:",
+                reply_markup=build_back_main_keyboard(),
                 chat_id=chat_id,
                 text=t('retry_again', lang),
                 reply_markup=build_back_main_keyboard(lang),
@@ -5694,19 +4874,23 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ── PDF Analyzer ──
     if mode == 'analyzer':
         proc_msg = await update.message.reply_text(
+            f"⏳ جاري تحميل وتحليل بيانات *{ticker_input}*...\n"
+            "قد يستغرق ذلك حتى دقيقتين، يرجى الانتظار 🔄",
             t('processing_pdf', lang, ticker=ticker_input),
             parse_mode="Markdown",
         )
         try:
             loop = asyncio.get_event_loop()
             pdf_buf, summary, display_ticker = await loop.run_in_executor(
-                _executor, _build_report_sync, ticker_input, lang   # ← add lang
+                _executor, _build_report_sync, ticker_input
             )
             lang_saved = context.user_data.get('lang', 'ar')
             context.user_data.clear()
             context.user_data['lang'] = lang_saved
 
             await context.bot.edit_message_text(
+                chat_id=chat_id, message_id=proc_msg.message_id,
+                text=f"✅ *اكتمل التحليل — {display_ticker}*", parse_mode="Markdown",
                 chat_id=chat_id,
                 message_id=proc_msg.message_id,
                 text=t('analysis_complete', lang, ticker=display_ticker),
@@ -5715,23 +4899,32 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_document(
                 chat_id=chat_id,
                 document=pdf_buf,
+                filename=f"{ticker_input.replace('.','_')}_Report.pdf",
                 filename=f"{ticker_input.replace('.', '_')}_Report.pdf",
                 caption=summary,
                 parse_mode="Markdown",
             )
             await context.bot.send_message(
                 chat_id=chat_id,
+                text="📊 هل تريد تحليل سهم آخر أو العودة للقائمة الرئيسية؟",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("📊 تحليل سهم آخر",     callback_data="bot_analyzer")],
+                    [InlineKeyboardButton("🏠 القائمة الرئيسية",  callback_data="back_to_main")],
+                ]),
                 text=t('pdf_followup', lang),
                 reply_markup=build_analyzer_followup_keyboard(lang),
             )
         except ValueError as e:
             await context.bot.edit_message_text(
+                chat_id=chat_id, message_id=proc_msg.message_id, text=str(e)
                 chat_id=chat_id,
                 message_id=proc_msg.message_id,
                 text=str(e),
             )
             context.user_data['waiting_ticker'] = 'analyzer'
             await context.bot.send_message(
+                chat_id=chat_id, text="أعد إدخال رقم الشركة أو اضغط رجوع:",
+                reply_markup=build_back_main_keyboard(),
                 chat_id=chat_id,
                 text=t('retry_analyzer', lang),
                 reply_markup=build_back_main_keyboard(lang),
@@ -5739,6 +4932,8 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             logger.error(f"Report error: {e}", exc_info=True)
             await context.bot.edit_message_text(
+                chat_id=chat_id, message_id=proc_msg.message_id,
+                text=f"❌ حدث خطأ أثناء التحليل:\n`{str(e)[:200]}`", parse_mode="Markdown",
                 chat_id=chat_id,
                 message_id=proc_msg.message_id,
                 text=t('error_analysis', lang, err=str(e)[:200]),
@@ -5746,12 +4941,15 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             context.user_data['waiting_ticker'] = 'analyzer'
             await context.bot.send_message(
+                chat_id=chat_id, text="أعد المحاولة أو اضغط رجوع:",
+                reply_markup=build_back_main_keyboard(),
                 chat_id=chat_id,
                 text=t('retry_again', lang),
                 reply_markup=build_back_main_keyboard(lang),
             )
 
 # ─────────────────────────────────────────────────────────────
+# 16. MAIN
 # 16. THREAD POOL & MAIN
 # ─────────────────────────────────────────────────────────────
 _executor = ThreadPoolExecutor(max_workers=4)
@@ -5800,4 +4998,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
