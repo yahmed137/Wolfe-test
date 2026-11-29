@@ -362,6 +362,8 @@ CAIRO_PATH     = os.path.join(HERE, 'Cairo-Regular.ttf')
 AMIRI_REG_PATH = os.path.join(HERE, 'Amiri-Regular.ttf')
 AMIRI_BOLD_PATH= os.path.join(HERE, 'Amiri-Bold.ttf')
 
+ALMARAI_REG_PATH  = os.path.join(HERE, 'Almarai-Regular.ttf')
+ALMARAI_BOLD_PATH = os.path.join(HERE, 'Almarai-Bold.ttf')
 AR_FONT      = 'Amiri'
 AR_FONT_BOLD = 'Amiri-Bold'
 AR_RE        = re.compile(r'[\u0600-\u06FF]')
@@ -378,6 +380,10 @@ def _download_font(url, path):
 
 def _init_fonts():
     global MPL_FONT_PROP, MPL_FONT_PROP_BOLD, ARABIC_FONT
+    # Almarai (bundled next to bot.py; downloaded only if missing)
+    for _fn, _path in (('Almarai-Regular.ttf', ALMARAI_REG_PATH), ('Almarai-Bold.ttf', ALMARAI_BOLD_PATH)):
+        _download_font('https://github.com/google/fonts/raw/main/ofl/almarai/' + _fn, _path)
+        _download_font('https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/almarai/' + _fn, _path)
     _download_font(
         'https://github.com/google/fonts/raw/main/ofl/cairo/static/Cairo-Regular.ttf',
         CAIRO_PATH,
@@ -409,7 +415,13 @@ def _init_fonts():
     if os.path.exists(AMIRI_BOLD_PATH):
         MPL_FONT_PROP_BOLD = fm.FontProperties(fname=AMIRI_BOLD_PATH)
     plt.rcParams['axes.unicode_minus'] = False
-    if os.path.exists(CAIRO_PATH):
+    _alm_ok = False
+    for fp in (ALMARAI_REG_PATH, ALMARAI_BOLD_PATH):
+        if os.path.exists(fp) and os.path.getsize(fp) > 20000:
+            fm.fontManager.addfont(fp); _alm_ok = True
+    if _alm_ok:
+        ARABIC_FONT = 'Almarai'
+    elif os.path.exists(CAIRO_PATH):
         prop = fm.FontProperties(fname=CAIRO_PATH)
         ARABIC_FONT = prop.get_name()
     else:
@@ -427,6 +439,19 @@ def ar(text: str) -> str:
         return get_display(arabic_reshaper.reshape(str(text)))
     except Exception:
         return str(text)
+
+# Matplotlib >= 3.10 ships libraqm and shapes + reorders Arabic by itself.
+# Reshaping/bidi-ing manually on top of that flips the text twice (broken Arabic).
+try:
+    from matplotlib import ft2font as _ft2font
+    _MPL_NATIVE_SHAPING = bool(getattr(_ft2font, '__libraqm_version__', None))
+except Exception:
+    _MPL_NATIVE_SHAPING = False
+
+def mar(text) -> str:
+    """Arabic text for matplotlib: raw when matplotlib shapes natively, else reshape+bidi."""
+    s = str(text)
+    return s if _MPL_NATIVE_SHAPING else ar(s)
 
 def rtl(txt):
     if txt is None:
@@ -3642,8 +3667,8 @@ def plot_wolfe_chart(ticker, df, result, tf_label):
     sty=mpf.make_mpf_style(marketcolors=mc,gridcolor='#EEEEEE',gridstyle='-',facecolor='#FAFBFC',y_on_right=False,rc={'font.size':10,'grid.alpha':0.2})
     fig,axes=mpf.plot(df_z,type='candle',style=sty,figsize=(16,8),returnfig=True,volume=False)
     ax=axes[0]; fig.subplots_adjust(left=0.04,right=0.96,top=0.92,bottom=0.06)
-    ax.plot(zb,v,color=C_W,lw=2.5,zorder=6,alpha=0.8); ax.scatter(zb,v,s=120,c='white',edgecolors=C_W,linewidths=2.5,zorder=7)
-    ax.scatter([zb[0]],[v[0]],s=160,c='white',edgecolors=C_P0,linewidths=3,zorder=8)
+    ax.plot(zb,v,color=C_W,lw=2.5,zorder=6,alpha=0.8); ax.scatter(zb,v,s=120,facecolors='none',edgecolors=C_W,linewidths=2.5,zorder=7)
+    ax.scatter([zb[0]],[v[0]],s=160,facecolors='none',edgecolors=C_P0,linewidths=3,zorder=8)
     ext=zb[5]+8
     ax.plot([zb[1],ext],[v[1],line_at(ext+off,b[1],v[1],b[3],v[3])],color=C_W,lw=1.0,ls='--',alpha=0.3)
     ax.plot([zb[2],ext],[v[2],line_at(ext+off,b[2],v[2],b[4],v[4])],color=C_24,lw=1.0,ls='--',alpha=0.3)
@@ -3658,16 +3683,24 @@ def plot_wolfe_chart(ticker, df, result, tf_label):
     ax.annotate('',xy=(arrow_land_zb,arrow_land_price),xytext=(zb[5],entry),arrowprops=dict(arrowstyle='-|>',color=C_A,lw=3.0,mutation_scale=22,connectionstyle='arc3,rad=0.15' if is_bull else 'arc3,rad=-0.15'),zorder=8)
     price_range=max(v)-min(v); label_offset=price_range*0.08
     pct_y=arrow_land_price+label_offset if is_bull else arrow_land_price-label_offset
-    ax.text(arrow_land_zb,pct_y,f'{pct:+.1f}%',fontsize=13,fontweight='bold',color=C_A,ha='center',va='bottom' if is_bull else 'top',fontfamily=ARABIC_FONT,bbox=dict(boxstyle='round,pad=0.3',fc='white',ec=C_A,alpha=0.9,lw=0.8),zorder=10)
+    ax.text(arrow_land_zb,pct_y,f'{pct:+.1f}%',fontsize=13,fontweight='bold',color=C_A,ha='center',va='bottom' if is_bull else 'top',fontfamily=[ARABIC_FONT,'DejaVu Sans'],bbox=dict(boxstyle='round,pad=0.3',fc='white',ec=C_A,alpha=0.9,lw=0.8),zorder=10)
     for i in range(6):
         is_low=pts[i]['type']=='L'; dt_str=pts[i]['date'].strftime('%b %d'); label_color=C_P0 if i==0 else C_W
-        ax.annotate(f'P{i}  {v[i]:.2f}\n{dt_str}',xy=(zb[i],v[i]),xytext=(0,-28 if is_low else 28),textcoords='offset points',ha='center',va='top' if is_low else 'bottom',fontsize=8.5,fontweight='bold',color=label_color,bbox=dict(boxstyle='round,pad=0.3',fc='white',ec=label_color,alpha=0.9,lw=0.6),arrowprops=dict(arrowstyle='-',color=label_color,lw=0.6))
-    emoji='📈' if is_bull else '📉'; direction_ar=ar('ولفي صاعد') if is_bull else ar('ولفي هابط')
-    ax.set_title(f'{emoji}  {ticker_code}  |  {ar(company)}  |  {direction_ar}  |  {ar(tf_label)}',fontsize=15,fontweight='bold',pad=16,color='#212121',fontfamily=ARABIC_FONT)
+        dx=-38 if i%2==0 else 38   # angled leader line (clearly not a candle wick)
+        dy=-34 if is_low else 34
+        ax.annotate(f'P{i}  {v[i]:.2f}\n{dt_str}',xy=(zb[i],v[i]),xytext=(dx,dy),textcoords='offset points',ha='center',va='top' if is_low else 'bottom',fontsize=8.5,fontweight='bold',color=label_color,fontfamily=[ARABIC_FONT,'DejaVu Sans'],bbox=dict(boxstyle='round,pad=0.3',fc='white',ec=label_color,alpha=0.95,lw=0.6),arrowprops=dict(arrowstyle='-',color=label_color,lw=1.0,ls=(0,(3,2)),shrinkA=0,shrinkB=7,relpos=(0.5,0.0) if not is_low else (0.5,1.0)))
+    direction_ar=mar('ولفي صاعد') if is_bull else mar('ولفي هابط')
+    FF=[ARABIC_FONT,'DejaVu Sans']
+    ax.set_title(f'{ticker_code}  |  {mar(company)}  |  {direction_ar}  |  {mar(tf_label)}',fontsize=15,fontweight='bold',pad=16,color='#212121',fontfamily=FF)
     ax.set_ylabel('')
     bc='#E8F5E9' if is_bull else '#FFEBEE'; bt='#2E7D32' if is_bull else '#C62828'
-    info_lines=[f"  {ar(company)}",f"  {'─'*24}",f"  {last_close:.2f}        :  {ar('الإغلاق')}",f"  {entry:.2f}        :  {ar('الموجة 5')}",f"  {target:.2f}       :  {ar('4 ← 1')}",f"  {pct:+.1f}%        :  {ar('النسبة')}",f"  {ar(tf_label)}     :  {ar('الفاصل')}"]
-    ax.text(0.01,0.03,'\n'.join(info_lines),transform=ax.transAxes,fontsize=10,fontweight='bold',color=bt,fontfamily=ARABIC_FONT,verticalalignment='bottom',horizontalalignment='left',bbox=dict(boxstyle='round,pad=0.6',facecolor=bc,edgecolor=bt,alpha=0.92,lw=1.2),zorder=10)
+    info_lines=[mar(company),'-'*22,
+        f"{mar('الإغلاق')}  :  \u2066{last_close:.2f}\u2069",
+        f"{mar('الموجة 5')}  :  \u2066{entry:.2f}\u2069",
+        f"{mar('4 ← 1')}  :  \u2066{target:.2f}\u2069",
+        f"{mar('النسبة')}  :  \u2066{pct:+.1f}%\u2069",
+        f"{mar('الفاصل')}  :  {mar(tf_label)}"]
+    ax.text(0.01,0.03,'\n'.join(info_lines),transform=ax.transAxes,fontsize=10,fontweight='bold',color=bt,fontfamily=FF,verticalalignment='bottom',horizontalalignment='left',multialignment='right',bbox=dict(boxstyle='round,pad=0.6',facecolor=bc,edgecolor=bt,alpha=0.92,lw=1.2),zorder=10)
     plt.tight_layout(); buf=io.BytesIO(); fig.savefig(buf,format='png',dpi=150,bbox_inches='tight'); plt.close(fig); buf.seek(0); return buf
 
 
@@ -4904,6 +4937,21 @@ def main():
         async def home(_request):
             return aio_web.Response(text=LANDING_HTML, content_type='text/html')
 
+        async def health(_request):
+            return aio_web.Response(text='OK')
+
+        async def keep_alive():
+            # light self-ping so Render's free instance does not idle out (UptimeRobot is the main pinger)
+            import aiohttp
+            while True:
+                await asyncio.sleep(600)
+                try:
+                    async with aiohttp.ClientSession() as sess:
+                        async with sess.get(f"{RENDER_EXTERNAL_URL}/health", timeout=aiohttp.ClientTimeout(total=25)) as r:
+                            logger.info(f"keep-alive ping -> {r.status}")
+                except Exception as e:
+                    logger.warning(f"keep-alive ping failed: {e}")
+
         async def webhook_route(request):
             data   = await request.json()
             update = Update.de_json(data, app.bot)
@@ -4915,11 +4963,13 @@ def main():
             logger.info(f"Webhook set → {webhook_url}")
             web_app = aio_web.Application()
             web_app.router.add_get('/', home)
+            web_app.router.add_get('/health', health)
             web_app.router.add_post('/webhook', webhook_route)
             runner = aio_web.AppRunner(web_app)
             await runner.setup()
             await aio_web.TCPSite(runner, '0.0.0.0', PORT).start()
             logger.info(f"Server listening on port {PORT}")
+            asyncio.create_task(keep_alive())
             async with app:
                 await app.start()
                 await asyncio.Event().wait()
