@@ -4922,6 +4922,15 @@ async def text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ─────────────────────────────────────────────────────────────
 _executor = ThreadPoolExecutor(max_workers=4)
 
+LANDING_HTML = (
+    '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    '<title>Wolfe Bot</title></head>'
+    '<body style="font-family:sans-serif;text-align:center;padding:60px">'
+    '<h2>Wolfe Waves Bot</h2><p>\u2705 \u0627\u0644\u0628\u0648\u062a \u064a\u0639\u0645\u0644 / Bot is running</p>'
+    '</body></html>'
+)
+
 def main():
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
